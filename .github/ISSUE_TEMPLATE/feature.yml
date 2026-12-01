@@ -1,0 +1,21 @@
+name: Feature request / 기능 제안
+description: An idea that would make Hanjip more useful. 한집을 더 쓸모 있게 할 아이디어.
+labels: [enhancement]
+body:
+  - type: textarea
+    id: problem
+    attributes:
+      label: What are you trying to do? / 무엇을 하려고 하나요?
+      description: Describe the task or problem first, then the idea.
+    validations:
+      required: true
+  - type: textarea
+    id: idea
+    attributes:
+      label: Your idea / 아이디어
+  - type: checkboxes
+    id: pr
+    attributes:
+      label: Contributing / 기여
+      options:
+        - label: I'd like to work on this myself. 직접 만들어 보고 싶어요.

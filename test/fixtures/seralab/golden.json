@@ -1,0 +1,97 @@
+{
+ "continuity": {
+  "heads": {
+   "fixture": "v2"
+  },
+  "snapshots": 2
+ },
+ "memory": {
+  "body_sha": {
+   "1010214b877790eaad6de066b3ad616ad8258334304450b759c4fcba7789a399": "9cfa28651ace5a73a717be0421328db124d73f195c628f8352c96d321d1f562e",
+   "1cd7b7d8929f519b02abc80e2e9465a4c1db579ea35745a6f9046488ca660b96": "91a01704f235b4738a7df6bf4082a709064bee1271fc4c6a9d4f0b7f5e3343d0",
+   "32f488396fd9310655428479388758427c952b893a1fd1038a916024a921f42f": "dc4f498407778e40e97b723b66a46772117546e9ed1f2ece3327528b41dcca6d"
+  },
+  "memories": 3,
+  "sources": 3
+ },
+ "schema_versions": [
+  1,
+  5,
+  6,
+  8
+ ],
+ "sera": {
+  "active": {
+   "decision": [
+    "7602524766aa41ae86194205b32db3b5",
+    "7e03edcccf5241958833fc04b281bb0b"
+   ],
+   "fact": [
+    "b195b2cf31584fea9b39688749c1a264",
+    "b4a1c2018be94d22a589595e23aec047"
+   ],
+   "handoff": [
+    "3487be60ae304c1a96c4a76c20d865c1"
+   ],
+   "loop": [
+    "1b16e95694454ecab899e57d61ace3d2",
+    "de4cab9b17a9450e8545b56e0d12c30c"
+   ],
+   "memory": [
+    "5d3f7d23364e43b6b281f88b240912c2",
+    "LONG_TERM_GOALS",
+    "MASTER_MEMORY",
+    "PEOPLE",
+    "PREFERENCES",
+    "SYSTEM_PRINCIPLES"
+   ],
+   "note": [
+    "c6238a78ec27400d84552955242be92f"
+   ]
+  },
+  "body_sha": {
+   "1b16e95694454ecab899e57d61ace3d2": "224ba46969db09a7f50aff4c68308a5ee2cdbbce625ebab9900551e125b572eb",
+   "3487be60ae304c1a96c4a76c20d865c1": "1e9359d57e42e19a5799cd4ac8c69c1c9fdb839bf0650ff65cdffd5b39600bfe",
+   "383652786422465cba4ff62b965cc4ba": "5e7f10f82d31a99d7732cfdb90a1607c09304a05c6c201a228d8c03cc41c8093",
+   "5d3f7d23364e43b6b281f88b240912c2": "6a7715c6333fe0021a24631c52fdc7e966e5d9e5628b3cb6b2b7cfe178075d59",
+   "7602524766aa41ae86194205b32db3b5": "6faebfaac968cd765182b1028ba8c0dbe79846ea88b0b01d4d229ba4df50ac3d",
+   "7e03edcccf5241958833fc04b281bb0b": "e38b655247fdae09a2d55cd777373856fd004b41887270276deb7d0502d4ea65",
+   "91d696113d424a85a2247f03347653ef": "315dbe6dddf51c0681aee96838d2573898decd2a3cfb9a08e9b4959a77352093",
+   "LONG_TERM_GOALS": "9fccbe52f69511fd731f26c7933b2c26d7d8f38053a11fc4645d675e33b90a53",
+   "MASTER_MEMORY": "1ec1ea97475cdceec96393fbf6bb65a4788fb0903e56f39b0108b2eadb71b388",
+   "PEOPLE": "b5c47d9b256d72d962864956f8dd344837dfc2138412f5d7f02c35589f939b7f",
+   "PREFERENCES": "68bf136445e87abefd1a48d204faec5b09aa0dcaa1ed9ff694267401e7b02ecf",
+   "SYSTEM_PRINCIPLES": "7b938836a5a96314356094a0b625c382f51e815ba40d53adeab5f42401d116b8",
+   "b195b2cf31584fea9b39688749c1a264": "3f874d72498006ad696d6d35e7714c6f862832a58e4c0f727ecb0af972172a60",
+   "b4a1c2018be94d22a589595e23aec047": "838443e42b0d6d23d9b2cf46f2bd08a27044d5007c053fa361626e60eb3615e3",
+   "c146108f6ef149a8b2771ef13f5b5975": "5392adb9d04dc671f5e116e890d062239e33e92873ce5340b4cd4e7cb283c3ba",
+   "c6238a78ec27400d84552955242be92f": "a2764e672d9c43a3ccf492b103e7e8336096a0a151e29c98ef73a2188b4c9bbe",
+   "de4cab9b17a9450e8545b56e0d12c30c": "ec3bda329de0b08f784cd0199a68da1527ff64436649becd56439485be166824"
+  },
+  "by_kind": {
+   "decision": 2,
+   "fact": 4,
+   "handoff": 1,
+   "loop": 2,
+   "memory": 7,
+   "note": 1
+  },
+  "corrections": 1,
+  "current_facts": [
+   [
+    "hanjip",
+    "release.channel",
+    "b195b2cf31584fea9b39688749c1a264"
+   ],
+   [
+    "purrlight",
+    "status",
+    "b4a1c2018be94d22a589595e23aec047"
+   ]
+  ],
+  "messages": 1,
+  "records": 17,
+  "revisions": 35
+ },
+ "seralab_version": "0.8.0"
+}

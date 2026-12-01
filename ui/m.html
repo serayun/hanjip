@@ -1,0 +1,149 @@
+<!doctype html>
+<html lang="ko"><head><meta charset="utf-8"><script>/*HANJIP_I18N*/</script><meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+<meta name="theme-color" content="#2F6F61"><title>한집 · 폰</title>
+<style>
+  :root { --bg:#EDF0EC; --panel:#fff; --ink:#1d1f1c; --muted:#6b6f68; --line:#e6e4dd; --accent:#2F6F61; --ok:#1d6b52; --okBg:#e4f3ec; --warn:#b42318; }
+  @media (prefers-color-scheme: dark) { :root { --bg:#141614; --panel:#1d201d; --ink:#ecebe6; --muted:#9a9d96; --line:#2c302b; --okBg:#173a30; --ok:#9fe2c9; } }
+  [hidden] { display:none !important; } * { box-sizing:border-box; } body { margin:0; background:var(--bg); color:var(--ink); font:15px/1.5 system-ui,-apple-system,"Malgun Gothic",sans-serif; }
+  header { position:sticky; top:0; z-index:2; display:flex; align-items:center; gap:10px; padding:12px 16px; background:var(--panel); border-bottom:1px solid var(--line); }
+  header b { flex:1; font-size:16px; } header button { border:0; background:none; color:var(--accent); font:inherit; padding:6px; min-height:40px; }
+  nav { display:flex; gap:6px; padding:10px 16px; } nav button { flex:1; min-height:40px; border:1px solid var(--line); background:var(--panel); color:var(--ink); border-radius:999px; font:inherit; }
+  nav button.on { background:var(--accent); color:#fff; border-color:var(--accent); } nav .n { font-size:12px; margin-left:4px; }
+  main { padding:0 16px 120px; } .item { display:flex; gap:10px; align-items:center; width:100%; text-align:left; background:var(--panel); border:1px solid var(--line); border-radius:12px; padding:12px; margin-bottom:8px; font:inherit; color:inherit; }
+  .item .t { font-weight:600; } .item .p { color:var(--muted); font-size:13px; overflow:hidden; text-overflow:ellipsis; white-space:nowrap; } .item .m { flex:1; min-width:0; }
+  .badge { background:var(--accent); color:#fff; border-radius:999px; font-size:12px; padding:1px 8px; }
+  .msg { margin:10px 0; } .msg .meta { font-size:12px; color:var(--muted); } .msg .bub { background:var(--panel); border:1px solid var(--line); border-radius:12px; padding:9px 11px; white-space:pre-wrap; word-break:break-word; }
+  .msg.me .bub { background:var(--accent); color:#fff; border-color:var(--accent); }
+  .compose { position:fixed; left:0; right:0; bottom:0; display:flex; gap:8px; padding:10px 12px calc(10px + env(safe-area-inset-bottom)); background:var(--panel); border-top:1px solid var(--line); }
+  .compose textarea { flex:1; min-height:44px; max-height:140px; border:1px solid var(--line); border-radius:12px; padding:10px; font:inherit; background:var(--bg); color:var(--ink); resize:none; }
+  .compose button, .btn { min-height:44px; padding:0 16px; border:0; border-radius:12px; background:var(--accent); color:#fff; font:inherit; font-weight:600; }
+  .ghost { background:none; border:1px solid var(--line); color:var(--ink); } .danger { color:var(--warn); }
+  .row { display:flex; gap:8px; margin-top:8px; } .hint { color:var(--muted); font-size:13px; } .err { color:var(--warn); font-size:13px; }
+  .sw { width:48px; height:28px; border-radius:999px; border:0; background:var(--line); position:relative; flex:none; } .sw::after { content:''; position:absolute; top:3px; left:3px; width:22px; height:22px; border-radius:50%; background:#fff; transition:.15s; }
+  .sw.on { background:var(--ok); } .sw.on::after { left:23px; }
+.bd-g{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:8px;margin-bottom:8px}.bd-k{background:var(--panel);border:1px solid var(--line);border-radius:12px;padding:10px;text-align:center}.bd-k b{display:block;font-size:22px}.bd-k small{color:var(--muted);font-size:12px}
+.bd-s{background:var(--panel);border:1px solid var(--line);border-radius:12px;padding:12px;margin-bottom:8px}.bd-s h3{margin:0 0 8px;font-size:14px;color:var(--muted);display:flex;justify-content:space-between}
+.bd-w{display:flex;align-items:flex-end;gap:6px;height:96px;margin-top:6px}.bd-w div{flex:1;display:flex;flex-direction:column;align-items:center;gap:3px;font-size:11px;color:var(--muted)}.bd-w i{display:block;width:100%;border-radius:4px 4px 2px 2px;background:var(--accent);min-height:2px}
+.bd-p{display:flex;gap:10px;align-items:center;padding:6px 0;border-top:1px solid var(--line)}.bd-p:first-of-type{border-top:0}.bd-p .m{flex:1;min-width:0}.bd-p small{display:block;color:var(--muted);font-size:12px}
+.bd-u{width:100%;min-height:40px;border:1px solid var(--line);border-radius:10px;padding:8px;font:13px monospace;background:var(--bg);color:var(--ink)}a.btn{display:inline-flex;align-items:center;text-decoration:none}
+a.lk{color:inherit;text-decoration:underline;word-break:break-all}.bub code{font-family:monospace;background:rgba(127,127,127,.15);padding:1px 4px;border-radius:4px}
+.cb{position:relative;margin:6px 0;white-space:normal}.cb pre{margin:0;padding:24px 10px 8px;background:rgba(127,127,127,.12);border-radius:8px;overflow-x:auto;white-space:pre-wrap}.cb pre code{background:none;padding:0}
+.cbcopy{position:absolute;top:3px;right:5px;font-size:12px;padding:2px 8px}ul.md,ol.md{margin:4px 0;padding-left:1.3em;white-space:normal}hr.md{border:0;border-top:1px solid var(--line);margin:8px 0}.mh{font-weight:700}.mq{border-left:3px solid var(--line);padding-left:8px}
+</style></head>
+<body>
+<header><button id="back" hidden aria-label="뒤로">‹ 뒤로</button><b id="title">한집</b><span class="hint" id="stat"></span><button id="bell" hidden aria-label="알림">🔕</button></header>
+<nav id="tabs"><button data-tab="rooms" class="on">방</button><button data-tab="review">리뷰<span class="n" id="revN"></span></button><button data-tab="auto">자동화</button><button data-tab="board" id="boardTab" hidden>현황</button></nav>
+<main id="main"><p class="hint">불러오는 중…</p></main>
+<div class="compose" id="compose" hidden><textarea id="msg" placeholder="@이름 으로 부르면 그 멤버가 깨어나요"></textarea><button id="send">보내기</button></div>
+<script>/*HANJIP_MD*/</script>
+<script>
+// 한집 폰(외부 연결 · 좁게): 읽기·쓰기·리뷰 확인/취소·자동화 켜고 끄기만. 설정·열쇠·지우기·파일은 PC 한집에서.
+const $ = id => document.getElementById(id);
+const esc = s => String(s ?? '').replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
+let S = null, tab = 'rooms', room = null, BD = null, bdAt = 0, calNew = null;
+async function api(p, body) {
+  const r = await fetch('/m/api/' + p, body ? { method: 'POST', headers: { 'content-type': 'application/json', 'x-hanjip-door': '1' }, body: JSON.stringify(body) } : {});
+  if (r.status === 404 && !body) { document.body.innerHTML = '<p style="padding:24px">로그인이 끝났어요. PC 한집에서 📱을 눌러 새 연결 주소로 다시 들어와 주세요.</p>'; throw new Error('gone'); }
+  return r.json().catch(() => ({ error: 'json' }));
+}
+const when = iso => { const d = new Date(iso); return isNaN(d) ? '' : `${d.getMonth() + 1}/${d.getDate()} ${String(d.getHours()).padStart(2, '0')}:${String(d.getMinutes()).padStart(2, '0')}`; };
+async function load() {
+  S = await api('state'); $('revN').textContent = S.review.length ? ' ' + S.review.length : ''; $('stat').textContent = S.stopped ? '⛔ 비상정지' : S.running.length ? `일하는 중 ${S.running.length}` : '';
+  $('boardTab').hidden = !S.board; if (!S.board && tab === 'board') tab = 'rooms';
+  // 현황 탭은 5초마다 다시 그리지 않음(30초마다 따로 읽음) — 달력 주소 칸·스크롤이 날아가지 않게
+  if (tab === 'board' && !room) { if (Date.now() - bdAt > 30e3) await loadBoard(); return; }
+  if (!room) draw();
+}
+// 📊 현황(0.37): PC 현황판을 폰에 맞게 줄인 것 + 폰 달력 구독
+async function loadBoard() { bdAt = Date.now(); const r = await api('board'); BD = r && !r.error ? r : null; if (tab === 'board' && !room) drawBoard(); }
+function ring(pct, size) {
+  const r = size / 2 - 5, c = 2 * Math.PI * r, v = pct == null ? 0 : pct;
+  return `<svg width="${size}" height="${size}" viewBox="0 0 ${size} ${size}" role="img" aria-label="${pct == null ? '진행률 없음' : `진행률 ${pct}%`}"><circle cx="${size / 2}" cy="${size / 2}" r="${r}" fill="none" stroke="var(--line)" stroke-width="6"/>${v > 0 ? `<circle cx="${size / 2}" cy="${size / 2}" r="${r}" fill="none" stroke="var(--accent)" stroke-width="6" stroke-linecap="round" stroke-dasharray="${c * v / 100} ${c}" transform="rotate(-90 ${size / 2} ${size / 2})"/>` : ''}<text x="50%" y="50%" text-anchor="middle" dominant-baseline="central" font-size="12" font-weight="700" fill="var(--ink)">${pct == null ? '–' : pct + '%'}</text></svg>`;
+}
+function drawBoard() {
+  if (!BD) { $('main').innerHTML = '<p class="hint">현황을 불러오는 중…</p>'; return; }
+  const b = BD, cn = b.count || {}, jb = b.jobs || {}, own = b.ownerTodo || [], wk = b.week || [], mx = Math.max(1, ...wk.map(d => d.tasks + d.jobs));
+  let h = `<div class="bd-g"><div class="bd-k"><b>${own.length}</b><small>결정 기다리는 일</small></div><div class="bd-k"><b>${jb.running || 0}</b><small>진행 중 작업</small></div><div class="bd-k"><b>${jb.review || 0}</b><small>확인 필요</small></div><div class="bd-k"><b>${b.doneWeek || 0}</b><small>이번 주 끝냄</small></div></div>`;
+  if (own.length) h += `<div class="bd-s"><h3><span>결정 기다리는 일</span><span>${own.length}</span></h3>${own.slice(0, 6).map(t => `<div class="p" style="padding:4px 0"><span translate="no">#${t.id} ${esc(t.title)}</span> · <span class="hint">${t.age ? `${t.age}일째` : '오늘'}</span></div>`).join('')}</div>`;
+  h += `<div class="bd-s"><h3><span>이번 주 끝낸 일</span><span>할 일 ${cn.done || 0} · 진행 ${cn.taken || 0} · 막힘 ${cn.stuck || 0}</span></h3><div class="bd-w">${wk.map(d => { const n = d.tasks + d.jobs, p = d.day.split('-'); return `<div><span>${n || ''}</span><i style="height:${Math.round(n / mx * 52)}px"></i><span>${+p[2]}</span></div>`; }).join('')}</div></div>`;
+  const pj = b.projects || [];
+  if (pj.length) h += `<div class="bd-s"><h3><span>프로젝트</span><span>${pj.length}</span></h3>${pj.slice(0, 8).map(p => `<div class="bd-p">${ring(p.pct, 46)}<div class="m"><b translate="no">${esc(p.name)}</b><small>${p.total ? `PLAN ${p.done}/${p.total}` : 'PLAN 없음'}${p.running ? ` · 진행 ${p.running}` : ''}${p.review ? ` · 확인 ${p.review}` : ''}</small></div></div>`).join('')}</div>`;
+  const fam = (b.family || []).filter(f => f.busy);
+  if (fam.length) h += `<div class="bd-s"><h3><span>지금 일하는 식구</span><span>${fam.length}</span></h3>${fam.map(f => `<div class="p" translate="no" style="padding:3px 0"><b>${esc(f.name)}</b> · ${esc(f.job)}</div>`).join('')}</div>`;
+  const c = b.cal || {};
+  h += `<div class="bd-s"><h3><span>📅 폰 달력</span><span>${c.on ? '켜짐' : '꺼짐'}</span></h3>`;
+  if (!c.ready) h += '<p class="hint">폰 달력은 한집 바깥 문이 https 주소로 켜져 있을 때 쓸 수 있어요.</p>';
+  else {
+    h += '<p class="hint">끝낸 일·결정 기다리는 일·작업 시간이 이 폰 달력에 떠요(1시간쯤마다 새로).</p>';
+    if (calNew) h += `<input class="bd-u" id="calUrl" readonly value="${esc(calNew.url)}" aria-label="달력 구독 주소"><div class="row"><a class="btn" href="${esc(calNew.webcal)}">이 폰 달력에 추가</a><button class="btn ghost" data-calcopy="1">복사</button></div><div class="row"><a class="btn ghost" target="_blank" rel="noopener noreferrer" href="${esc('https://calendar.google.com/calendar/r?cid=' + encodeURIComponent(calNew.webcal))}">구글 캘린더에 추가</a></div><p class="err">이 주소는 지금 한 번만 보여요. 남에게 보내지 마세요.</p>`;
+    h += `<div class="row">${c.on ? '<button class="btn ghost" data-cal="issue">새 주소로 바꾸기</button><button class="btn ghost danger" data-cal="revoke">끊기</button>' : '<button class="btn" data-cal="issue">구독 주소 만들기</button>'}</div>`;
+    h += `<p class="hint">${c.hide ? '달력엔 "한집 할 일 #번호"만 떠요. 제목 보이기는 PC 현황판에서.' : '일 제목이 달력에 보여요(구글·애플 서버에도 복사돼요).'}</p>`;
+  }
+  $('main').innerHTML = h + '</div>';
+}
+function draw() {
+  $('back').hidden = !room; $('compose').hidden = !room; $('tabs').hidden = !!room;
+  if (room) return drawRoom();
+  $('title').textContent = '한집';
+  document.querySelectorAll('#tabs button').forEach(b => b.classList.toggle('on', b.dataset.tab === tab));
+  if (tab === 'rooms') $('main').innerHTML = S.rooms.map(r => `<button class="item" data-room="${esc(r.id)}"><span>${r.kind === 'project' ? '📁' : r.kind === 'dm' ? '👤' : r.kind === 'seratalk' ? '🌐' : '#'}</span><span class="m"><div class="t">${esc(r.kind === 'seratalk' ? '가족 전체방' : r.name)}</div><div class="p"${r.last ? ' translate="no"' : ''}>${r.last ? esc(r.last.from + ': ' + r.last.text) : '글 없음'}</div></span>${r.unread ? `<span class="badge">${r.unread}</span>` : ''}</button>`).join('');
+  if (tab === 'review') $('main').innerHTML = S.review.map(j => `<div class="item" style="display:block"><div class="t">#${j.id} ${esc(j.who)}${j.project ? ' · 📁 ' + esc(j.project) : ''}</div><div class="p" style="white-space:normal" translate="no">${esc(j.report)}</div>
+      ${j.commit ? `<div class="hint">GitHub 커밋 ${esc(j.commit)} · ${j.pushed ? '올라감' : '확인하면 올라가요'}</div>` : ''}
+      <div class="row"><button class="btn" data-ok="${j.id}">${j.commit && !j.pushed ? '확인하고 올리기' : '확인'}</button><button class="btn ghost danger" data-no="${j.id}">취소</button></div><div class="hint">보고서·바뀐 내용 자세히 보기는 PC 한집에서</div></div>`).join('') || '<p class="hint">확인할 일이 없어요 😊</p>';
+  if (tab === 'board') { drawBoard(); if (Date.now() - bdAt > 30e3) loadBoard().catch(() => {}); return; }
+  if (tab === 'auto') $('main').innerHTML = S.automations.map(a => `<div class="item"><span>${esc(a.icon || '⏰')}</span><span class="m"><div class="t">${esc(a.name)}</div><div class="p">${esc(a.when)} · 다음 ${a.enabled && a.next ? when(a.next) : '꺼짐'}</div></span><button class="sw${a.enabled ? ' on' : ''}" data-auto="${esc(a.id)}" aria-label="${esc(a.name)} 켜기/끄기"></button></div>`).join('') || '<p class="hint">자동화가 없어요. 만들기는 PC 한집에서.</p>';
+}
+async function drawRoom() {
+  const r = S.rooms.find(x => x.id === room); $('title').textContent = r ? (r.kind === 'seratalk' ? '가족 전체방' : r.name) : '';
+  const f = await api('feed?room=' + encodeURIComponent(room)); if (!f.messages) return;
+  const atBottom = innerHeight + scrollY >= document.body.scrollHeight - 80;
+  $('main').innerHTML = f.messages.map(m => `<div class="msg${m.from === S.owner ? ' me' : ''}"><div class="meta">${esc(m.from)} · ${when(m.at)} · #${m.id}</div><div class="bub" translate="no">${window.HJMD ? HJMD.md(m.text) : esc(m.text)}</div></div>`).join('') || '<p class="hint">글이 없어요</p>';
+  if (atBottom) scrollTo(0, document.body.scrollHeight);
+  api('read', { room });
+}
+document.addEventListener('click', async e => {
+  const b = e.target.closest('button'); if (!b) return; const d = b.dataset;
+  if (d.tab) { tab = d.tab; if (tab !== 'board') calNew = null; return draw(); }
+  if (d.cal) {
+    if (d.cal === 'issue' && BD?.cal?.on && !confirm('새 주소를 만들면 지금 쓰는 달력 주소는 바로 끊겨요. 바꿀까요?')) return;
+    if (d.cal === 'revoke' && !confirm('달력 구독 주소를 끊을까요?')) return;
+    b.disabled = true; const r = await api('board/cal', { action: d.cal }); b.disabled = false;
+    if (r.error) return alert('못 했어요: ' + r.error);
+    calNew = d.cal === 'issue' ? { url: r.url, webcal: r.webcal } : null; bdAt = 0; return loadBoard();
+  }
+  if (d.calcopy) { const i = $('calUrl'); try { await navigator.clipboard.writeText(i.value); b.textContent = '복사됨 ✓'; } catch { i.select(); } return; }
+  if (d.room) { room = d.room; draw(); return setTimeout(() => scrollTo(0, document.body.scrollHeight), 300); }
+  if (b.id === 'back') { room = null; return load(); }
+  if (d.ok) { b.disabled = true; const r = await api('approve', { id: Number(d.ok) }); if (r.error) alert('못 했어요: ' + r.error); return load(); }
+  if (d.no) { if (!confirm('이 작업을 취소할까요?')) return; const r = await api('cancel', { id: Number(d.no) }); if (r.error) alert('못 했어요: ' + r.error); return load(); }
+  if (d.auto) { const on = !b.classList.contains('on'); const r = await api('automations/toggle', { id: d.auto, on }); if (r.error) alert('못 했어요: ' + r.error); return load(); }
+  if (b.id === 'send') { const text = $('msg').value.trim(); if (!text) return; b.disabled = true; let r = await api('send', { room, text }); if (r.error === 'SECRET' && confirm('키나 비밀번호처럼 보여요. 대화에 남으면 멤버들도 봐요. 그래도 보낼까요?')) r = await api('send', { room, text, force: true }); b.disabled = false; if (r.error === 'SECRET') return; if (r.error) return alert('못 보냈어요: ' + r.error); $('msg').value = ''; drawRoom(); }
+});
+// 🔔 폰 알림(멤버가 @방장 하면): 서비스워커 + 웹 푸시. 잠금화면엔 누가·어느 방만.
+const pushOk = 'serviceWorker' in navigator && 'PushManager' in window && 'Notification' in window;
+const u8 = b64 => { const s = atob(b64.replace(/-/g, '+').replace(/_/g, '/') + '='.repeat((4 - b64.length % 4) % 4)); return Uint8Array.from(s, c => c.charCodeAt(0)); };
+async function bellState() {
+  if (!pushOk) return;
+  const reg = await navigator.serviceWorker.getRegistration('/m'); const sub = reg && await reg.pushManager.getSubscription();
+  $('bell').hidden = false; $('bell').textContent = sub && Notification.permission === 'granted' ? '🔔' : '🔕';
+}
+$('bell').onclick = async () => {
+  const b = $('bell'); b.disabled = true;
+  try {
+    let reg = await navigator.serviceWorker.getRegistration('/m'); let sub = reg && await reg.pushManager.getSubscription();
+    if (sub) { if (confirm('이 폰 알림을 끌까요?')) { await api('push-off', { endpoint: sub.endpoint }); await sub.unsubscribe(); } return; }
+    if (await Notification.requestPermission() !== 'granted') return alert('알림이 꺼져 있어요. 브라우저 설정 → 사이트 권한에서 알림을 허용해 주세요.');
+    reg = await navigator.serviceWorker.register('/m/sw.js', { scope: '/m' }); await navigator.serviceWorker.ready;
+    const { key } = await api('push-key');
+    sub = await reg.pushManager.subscribe({ userVisibleOnly: true, applicationServerKey: u8(key) });
+    const r = await api('push-on', { sub: sub.toJSON() });
+    if (r.error) { await sub.unsubscribe(); return alert('알림을 못 켰어요: ' + r.error); }
+    alert(`알림 켰어요 🔔 멤버가 @${S && S.owner || '방장'} 하면 이 폰에 알려요.`);
+  } catch (e) { alert('알림을 못 켰어요(브라우저가 막았을 수 있어요): ' + (e && e.name || '')); }
+  finally { b.disabled = false; bellState().catch(() => {}); }
+};
+bellState().catch(() => {});
+document.addEventListener('click', async e => { const cp = e.target.closest && e.target.closest('.cbcopy'); if (!cp) return;
+  const c = (cp.parentElement.querySelector('code') || {}).textContent || ''; try { await navigator.clipboard.writeText(c); cp.textContent = '복사됨 ✓'; setTimeout(() => (cp.textContent = '복사'), 1500); } catch (_) { prompt('복사해서 쓰세요', c); } });
+load(); setInterval(() => { load().then(() => { if (room) drawRoom(); }).catch(() => {}); }, 5000);
+</script></body></html>

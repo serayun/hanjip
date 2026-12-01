@@ -1,0 +1,11 @@
+{
+  "name": "한집 · AI 가족",
+  "short_name": "한집",
+  "description": "AI 가족이 한 책상에서 일하는 곳",
+  "start_url": "/",
+  "scope": "/",
+  "display": "standalone",
+  "background_color": "#EDF0EC",
+  "theme_color": "#2F6F61",
+  "icons": [{ "src": "/icon.svg", "sizes": "any", "type": "image/svg+xml", "purpose": "any" }]
+}

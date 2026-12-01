@@ -1,0 +1,11 @@
+{
+  "note": "OpenAI-compatible chat endpoints only. https only. No keys here: keys live in .local/keys/<name>.dpapi (Windows DPAPI).",
+  "providers": [
+    { "name": "venice", "label": "Venice", "baseUrl": "https://api.venice.ai/api/v1" },
+    { "name": "openrouter", "label": "OpenRouter", "baseUrl": "https://openrouter.ai/api/v1" },
+    { "name": "openai", "label": "OpenAI", "baseUrl": "https://api.openai.com/v1" },
+    { "name": "anthropic", "label": "Anthropic", "baseUrl": "https://api.anthropic.com/v1" },
+    { "name": "xai", "label": "xAI", "baseUrl": "https://api.x.ai/v1" },
+    { "name": "gemini", "label": "Google Gemini", "baseUrl": "https://generativelanguage.googleapis.com/v1beta/openai" }
+  ]
+}

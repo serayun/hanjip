@@ -1,0 +1,8 @@
+blank_issues_enabled: false
+contact_links:
+  - name: Questions and ideas (Discussions)
+    url: https://github.com/serayun/hanjip/discussions
+    about: Ask questions, share ideas and show what you built. 질문·아이디어는 여기로.
+  - name: Security problem
+    url: https://github.com/serayun/hanjip/security/advisories/new
+    about: Please report vulnerabilities privately, not in a public issue. 보안 문제는 비공개로 알려 주세요.

@@ -1,0 +1,15 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 512 512" role="img" aria-label="Hanjip">
+<title>Hanjip</title>
+<rect width="512" height="512" rx="112" fill="#FFF6EA"/>
+<g transform="translate(256 262) scale(0.98) translate(-360 -278)">
+<g stroke-linejoin="round" stroke-linecap="round">
+  <path d="M205 455 V272 H168 L360 100 L552 272 H515 V455 Z" fill="#F7941D" stroke="#111111" stroke-width="18"/>
+  <path d="M250 410 V258 L360 160 L470 258 V410 Z" fill="#111111"/>
+  <g fill="#FFFFFF">
+    <rect x="306" y="262" width="48" height="48" rx="7"/><rect x="366" y="262" width="48" height="48" rx="7"/>
+    <rect x="306" y="322" width="48" height="48" rx="7"/><rect x="366" y="322" width="48" height="48" rx="7"/>
+  </g>
+  <rect x="302" y="410" width="116" height="38" fill="#6FBF9A"/>
+</g>
+</g>
+</svg>

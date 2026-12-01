@@ -1,0 +1,9 @@
+{
+  "name": "hanjip",
+  "version": "1.10.4",
+  "private": true,
+  "description": "한집 — AI 가족 클라이언트 (가족방·프로젝트·자동화)",
+  "main": "app.js",
+  "engines": { "node": ">=22" },
+  "scripts": { "start": "node app.js", "test": "for f in test/*.test.js; do node \"$f\" || exit 1; done" }
+}

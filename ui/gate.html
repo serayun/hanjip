@@ -1,0 +1,41 @@
+<!doctype html>
+<html lang="ko">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Hanjip</title>
+<style>
+  body { margin: 0; min-height: 100vh; display: grid; place-items: center; background: #EDF0EC; color: #1C1F1A; font: 16px/1.6 "Segoe UI Variable Text", "Segoe UI", "Malgun Gothic", "Apple SD Gothic Neo", system-ui, sans-serif; }
+  main { background: #fff; border: 1px solid #DCDFD8; border-radius: 16px; }
+  .logo { display: block; width: 150px; height: 35px; margin: 0 0 1rem; }
+  main { max-width: 30rem; padding: 2rem 1.5rem; }
+  h1 { font-size: 1.35rem; margin: 0 0 .6rem; }
+  p { margin: 0 0 .9rem; }
+  code { background: #E3EEEA; color: #1F5045; padding: .1rem .4rem; border-radius: .3rem; }
+  @media (prefers-color-scheme: dark) { body { background: #151714; color: #E9ECE6; } main { background: #1D201C; border-color: #30352E; } code { background: #1D302B; color: #8FC9BA; } }
+</style>
+</head>
+<body>
+<main>
+  <img class="logo" src="/logo.svg" alt="Hanjip" width="150" height="35">
+  <h1 id="t">한집 창은 시작 파일로 열어 주세요</h1>
+  <p id="a">이 주소를 직접 열면 한집 화면이 나오지 않아요. 같은 PC의 다른 사람이 내 한집을 열지 못하게 하려는 거예요.</p>
+  <p id="b">한집 폴더의 <code>한집_창</code>(Hanjip-Window) 또는 <code>한집_시작</code>(Hanjip-Start) 파일을 더블클릭하면 이 브라우저에서 바로 열려요.</p>
+  <p id="c">다른 브라우저에서 쓰려면, 이미 열린 한집 화면의 설정 → "다른 브라우저에서 열기"로 링크를 만들어 붙여 넣으세요.</p>
+</main>
+<script>
+(() => {
+  const L = {
+    en: ['Open Hanjip with its start file', 'Opening this address directly does not show Hanjip. This keeps other people on the same PC out of your Hanjip.', 'Double-click <code>Hanjip-Window</code> or <code>Hanjip-Start</code> in the Hanjip folder and it opens right here in this browser.', 'To use another browser, make a link in an open Hanjip window: Settings → "Open in another browser", then paste it there.'],
+    ja: ['Hanjip は起動ファイルで開いてください', 'このアドレスを直接開いても Hanjip の画面は出ません。同じ PC のほかの人があなたの Hanjip を開けないようにするためです。', 'Hanjip フォルダーの <code>Hanjip-Window</code> または <code>Hanjip-Start</code> をダブルクリックすると、このブラウザーですぐ開きます。', 'ほかのブラウザーで使うときは、開いている Hanjip の設定 →「ほかのブラウザーで開く」でリンクを作って貼り付けてください。'],
+    zh: ['请用启动文件打开 Hanjip', '直接打开这个地址不会显示 Hanjip。这是为了不让同一台电脑上的其他人打开你的 Hanjip。', '双击 Hanjip 文件夹里的 <code>Hanjip-Window</code> 或 <code>Hanjip-Start</code>，就会在这个浏览器里打开。', '想在其他浏览器里用，请在已打开的 Hanjip 里：设置 →“在其他浏览器中打开”，生成链接后粘贴过去。'],
+    es: ['Abre Hanjip con su archivo de inicio', 'Abrir esta dirección directamente no muestra Hanjip. Así otras personas del mismo PC no pueden abrir tu Hanjip.', 'Haz doble clic en <code>Hanjip-Window</code> o <code>Hanjip-Start</code> en la carpeta de Hanjip y se abrirá aquí, en este navegador.', 'Para usar otro navegador, crea un enlace en una ventana de Hanjip abierta: Ajustes → "Abrir en otro navegador", y pégalo allí.']
+  };
+  const k = (navigator.language || 'ko').slice(0, 2).toLowerCase();
+  if (!L[k]) return;
+  document.documentElement.lang = k;
+  ['t', 'a', 'b', 'c'].forEach((id, i) => { document.getElementById(id).innerHTML = L[k][i]; });
+})();
+</script>
+</body>
+</html>
