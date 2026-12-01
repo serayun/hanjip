@@ -70,7 +70,7 @@ const { createGate } = require('./core/gate');
 const { createDoor } = require('./door');
 const { createAttend } = require('./core/attend');
 const { createAppFirst } = require('./core/app-first');
-const { memoryBlock, noteOtherBody } = require('./core/member-memory');
+const { memoryBlock, noteOtherBody, handoffOf } = require('./core/member-memory');
 const { createStore: createHallStore } = require('./hall/store');
 const { createAppLinks } = require('./hall/app-links');
 const { createTools: createHallTools } = require('./hall/tools');
@@ -191,7 +191,13 @@ function startHanjip({ local = localDir(ROOT), io = fs, fetch = globalThis.fetch
   // 앱 몸 먼저: appFirst 분 동안 앱 몸이 답하지 않을 때만 CLI 몸을 깨움. channel은 아래에서 만들어짐(타이머가 돌 땐 있음)
   const appFirst = createAppFirst({ minutes: n => cfg.workers?.[n]?.appFirst,
     answered: (n, id) => !!channel?.repliedTo?.(n, id), log, unitMs: appFirstUnitMs,
-    onAnswered: (n, id) => noteOtherBody({ workRoot: cfg.workRoot, name: n, io, line: `가족방 #${id} 부름에 앱 몸이 비어 대신 답함 — 답은 가족방에서 확인` }) });
+    // 대신 답한 글 끝의 넘김 글을 기억장 한 줄에 접어 넣는다. 글이 아직 목록에 안 보이면 잠깐 뒤 한 번 더 찾는다.
+    onAnswered: (n, id) => {
+      const find = () => { try { return handoffOf((channel?.feed?.() || []).findLast(m => m.from === n && Number(m.replyTo) === Number(id))?.text); } catch { return ''; } };
+      const write = h => noteOtherBody({ workRoot: cfg.workRoot, name: n, io, line: h ? `가족방 #${id} 대신 답함 · 넘김: ${h}` : `가족방 #${id} 부름에 앱 몸이 비어 대신 답함 — 넘김 글 없음, 답은 가족방에서 확인` });
+      const h = find(); if (h) return write(h);
+      const t = setTimeout(() => write(find()), 3000); t?.unref?.();
+    } });
   // 앱 신호 대상(웹훅 깨우기)·앱 식구 목록: 앱으로만 + 앱 몸 먼저(교차 검토)
   const listeningNow = n => (typeof listeningForTest === 'function' ? !!listeningForTest(n) : !!door?.isListening?.(n));   // 시험에서만 바꿔 끼움
   const appBody = n => !cfg.workers?.[n] || cfg.workers[n].appOnly === true || Number(cfg.workers[n].appFirst) > 0;

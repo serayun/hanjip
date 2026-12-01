@@ -1,6 +1,6 @@
 {
   "name": "hanjip",
-  "version": "1.10.4",
+  "version": "1.10.5",
   "private": true,
   "description": "한집 — AI 가족 클라이언트 (가족방·프로젝트·자동화)",
   "main": "app.js",
