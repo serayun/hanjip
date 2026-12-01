@@ -222,6 +222,7 @@ function createLocalChannel({ dir, owner, workers, workRoot, onCall = () => {}, 
     }),
     room, create, rename, archive, update, remove, instructionsFor, nameFor, recentFor, startLink, say, folderFor, setLink, projectOf, linked,
     feed: (roomId, limit = 60) => messages(roomId).slice(-limit).map(m => ({ ...m })),
+    older: (roomId, before, limit = 60) => { const b = Number(before); if (!Number.isSafeInteger(b)) return []; return messages(roomId).filter(m => m.id < b).slice(-Math.min(Math.max(limit | 0, 1), 200)).map(m => ({ ...m })); },
     markRead(roomId) { const list = messages(roomId); if (list.length) { meta.read[roomId] = list[list.length - 1].id; save(); } },
     // 이 글이 자동화 글인지(자동화 일에 한집 상황을 붙이려고)
     // 대화방인지: 보통 대화방·1:1방의 사람 글이면 그 방 id(대화 모드), 프로젝트·쓰레드·자동화 글이면 null(일감 모드)

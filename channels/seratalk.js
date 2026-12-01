@@ -106,6 +106,12 @@ function createSeratalkChannel({ url, keyFor, ownerKey = () => null, owner, work
   return Object.freeze({
     start() { for (const name of workers) loop(name); feedLoop(); },
     feed: () => feed, refreshFeed,
+    // 지난 글("지난 글 더 보기"): 방장 열쇠로 before보다 앞의 글을 limit개(최대 200). 오래된 것부터.
+    async older(before, limit = 60) {
+      const n = Math.min(Math.max(limit | 0, 1), 200), b = Number(before);
+      if (!Number.isSafeInteger(b) || b < 1) return [];
+      return parse(await call(owner, 'read_messages', { limit: n, before: b })).filter(m => m.id < b).sort((x, y) => x.id - y.id);
+    },
     // 한집 화면 입력창 → 방장 이름으로 세라톡에 글쓰기
     async say(text) { const r = await call(owner, 'send_message', { text }); refreshFeed().catch(() => {}); return r; },
     stop() { stopped = true; for (const t of timers) clearTimeout(t); },

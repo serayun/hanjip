@@ -360,6 +360,7 @@ hr.md{border:0;border-top:1px solid var(--line);margin:8px 0}.mh{font-weight:700
   .gatep { flex-wrap:wrap; } .gopts { display:flex; gap:6px; flex-wrap:wrap; }
   .problist { display:flex; flex-direction:column; gap:8px; } .prob { display:flex; gap:10px; align-items:center; border:1px solid var(--line); border-radius:10px; padding:10px 12px; }
   .prob.stop { border-color:var(--todoLine); background:color-mix(in srgb, var(--todo) 6%, var(--panel)); } .prob p { margin:0; flex:1; min-width:0; font-size:14px; } .prob small { display:block; color:var(--muted); font-size:12px; margin-top:2px; }
+.older{text-align:center;margin:6px 0 12px}.msg.hit .bubble{outline:2px solid var(--accent);outline-offset:2px;transition:outline-color .6s}#histRes{margin-top:8px}.histi{display:block;width:100%;text-align:left;border:0;border-top:1px solid var(--line);background:none;padding:8px 2px;cursor:pointer;color:inherit;font:inherit}.histi:hover{background:var(--hover,rgba(127,127,127,.08))}.histi .mt{display:block;font-size:11.5px;color:var(--muted)}.histi .mx{display:block;font-size:13px;overflow-wrap:anywhere}
 </style>
 </head>
 <body>
@@ -927,17 +928,46 @@ async function toggleTrans(id) {
   TRANS[id] = r && r.ok ? { show: true, text: r.text, lang } : { show: true, err: errText(r || {}), lang };
   lastFeedKey = ''; loadFeed();
 }
+const OLDER = {};   // 방 → { list: 옛 글(오래된 것부터), end: 처음까지 왔나, busy }
+// untilId를 주면 그 글이 보일 때까지 거슬러 올라감(지난 대화 찾기에서 누른 글로 가기)
+async function loadOlder(untilId) {
+  const room = ROOM, o = OLDER[room] || (OLDER[room] = { list: [], end: false, busy: false });
+  if (o.busy) return; if (o.end) return; o.busy = true; lastFeedKey = ''; loadFeed();
+  const f = $('feed'), h0 = f.scrollHeight, t0 = f.scrollTop;
+  try {
+    for (let i = 0; i < 60; i++) {
+      const first = (o.list[0] || FEEDMSG[0])?.id; if (!first) { o.end = true; break; }
+      let r; try { r = await api('/api/feed?room=' + encodeURIComponent(room) + '&before=' + first + '&limit=100'); } catch { break; }
+      if (room !== ROOM || !r || !r.messages) break;
+      if (!r.messages.length) { o.end = true; break; }
+      o.list = [...r.messages.filter(m => m.id < first), ...o.list];
+      if (!untilId || o.list[0].id <= untilId) break;
+    }
+  } finally { o.busy = false; }
+  lastFeedKey = ''; await loadFeed();
+  if (!untilId && room === ROOM) f.scrollTop = t0 + (f.scrollHeight - h0);
+}
+// 지난 대화 찾기에서 고른 글로 가기: 그 방을 열고, 그 글까지 거슬러 불러온 뒤 가운데로
+async function goToMessage(room, id) {
+  if (ROOM !== room) switchRoom(room);
+  await loadFeed();
+  if (!document.getElementById('m' + id)) await loadOlder(id);
+  const el = document.getElementById('m' + id); if (!el) return;
+  stickUntil = 0; el.scrollIntoView({ block: 'center' }); el.classList.add('hit'); setTimeout(() => el.classList.remove('hit'), 2500);
+}
 async function loadFeed() {
   const room = ROOM;
   let r; try { r = await api('/api/feed?room=' + encodeURIComponent(room)); } catch { return; }
   if (room !== ROOM || !r.messages) return;
-  const msgs = r.messages; FEEDMSG = msgs;
+  // 지난 글 더 보기: 앞서 불러 둔 옛 글을 최근 글 앞에 붙임
+  const live = r.messages, old = OLDER[room], firstLive = live.length ? live[0].id : Infinity;
+  const msgs = old && old.list.length ? [...old.list.filter(m => m.id < firstLive), ...live] : live; FEEDMSG = msgs;
   const ids = new Set(msgs.map(m => m.id));
   loadCouncilBar(room); loadAutopilotBar(room);
   const jobFor = id => S.jobs.filter(j => Number(String(j.title).replace(/\D/g, '')) === id);
   drawNeed(msgs, room);
   LIVEJOBS = S.jobs.filter(j => ['waiting', 'running'].includes(j.status) && ids.has(Number(String(j.title).replace(/\D/g, '')))).reverse(); drawLive();
-  let html = '', day = '';
+  let html = msgs.length >= 20 && !old?.end ? `<div class="older"><button class="ghost" data-older="1">${old?.busy ? '불러오는 중…' : '지난 글 더 보기'}</button></div>` : old?.end && old.list.length ? '<div class="day">여기가 이 방의 처음이에요</div>' : '', day = '';
   for (const m of msgs) {
     if (m.at) { const d = fmtDay(m.at); if (d && d !== day) { html += `<div class="day">${esc(d)}</div>`; day = d; } }
     const mine = isOwner(m);
@@ -1120,7 +1150,7 @@ function drawSide() {
     // 기억 탭은 몇 초마다 오는 상태 새로 고침에 다시 그리지 않는다("반짝반짝 새로 읽어") — 쓰던 글·펼친 칸·스크롤이 날아가서.
     // 탭을 누를 때와 기억을 고칠 때만 스스로 다시 그린다(loadMemory).
     if ($('side').dataset.drawn === 'memory' && $('memBox')) return;
-    h = '<div id="memBox"><p class="hint">불러오는 중…</p></div>'; setTimeout(loadMemory, 0);
+    h = `<div class="pl" id="histBox"><label for="histQ"><b>지난 대화 찾기</b></label><input id="histQ" style="width:100%;margin-top:6px" placeholder="낱말로 찾기 (가족방·모든 방)" value="${esc(HQ)}" autocomplete="off"><div id="histRes" aria-live="polite"></div></div><div id="memBox"><p class="hint">불러오는 중…</p></div>`; setTimeout(loadMemory, 0); if (HQ) setTimeout(searchHistory, 0);
   } else if (sideTab === 'plans') {
     // 기획실은 상태 새로 고침마다 다시 그리지 않는다(펼친 칸이 닫히지 않게). 탭을 누를 때만 불러온다.
     if ($('side').dataset.drawn === 'plans' && $('planBox')) return;
@@ -1185,6 +1215,20 @@ async function loadMemory() {
       || `<p class="empty">${MQ ? '찾는 기억이 없어요' : '아직 기억이 없어요. 대화의 📌 기억 버튼이나 위 칸으로 남겨 보세요.'}</p>`}
     ${r.total ? `<div class="acts"><button class="ghost" id="memClear">모두 지우기</button></div>` : ''}</div>`;
 }
+// 지난 대화 찾기: 낱말이 모두 들어간 글, 최근 것부터. 누르면 그 방의 그 글로 감.
+let HQ = '', hqTimer = null;
+async function searchHistory() {
+  const box = $('histRes'); if (!box) return;
+  if (!HQ) { box.innerHTML = ''; return; }
+  box.innerHTML = '<p class="hint">찾는 중…</p>';
+  let r; try { r = await api('/api/history/search?q=' + encodeURIComponent(HQ)); } catch { r = null; }
+  if (!$('histRes')) return;
+  const hits = r?.hits || [];
+  $('histRes').innerHTML = hits.length ? hits.map(h => `<button type="button" class="histi" data-histgo="${esc(h.room)}|${h.id}"><span class="mt">${esc(h.roomName || '')} · ${esc(h.from || '')} · ${esc(fmtDay(h.at) || '')}</span><span class="mx">${esc(h.text)}</span></button>`).join('')
+    + (r.more ? '<p class="hint">최근 60개만 보여 줬어요. 낱말을 더 넣어 좁혀 보세요.</p>' : '')
+    : '<p class="empty">찾는 글이 없어요</p>';
+}
+$('side').addEventListener('input', e => { if (e.target.id !== 'histQ') return; clearTimeout(hqTimer); hqTimer = setTimeout(() => { HQ = e.target.value.trim(); searchHistory(); }, 400); });
 let mqTimer = null;
 $('side').addEventListener('input', e => { if (e.target.id !== 'memQ') return; clearTimeout(mqTimer); mqTimer = setTimeout(async () => { MQ = e.target.value.trim(); await loadMemory(); const q = $('memQ'); if (q) { q.focus(); q.setSelectionRange(q.value.length, q.value.length); } }, 300); });
 $('side').addEventListener('change', async e => { if (e.target.id === 'memOn') { await api('/api/memory/enabled', 'POST', { on: e.target.checked }); loadMemory(); } });
@@ -1463,6 +1507,8 @@ document.body.addEventListener('click', async e => {
   if (d.new) { $('nrKind').value = d.new; nrHint(); open('ovRoom'); $('nrName').focus(); return; }
   if (d.reply) { const m = [...document.querySelectorAll('.msg')].find(x => x.id === 'm' + d.reply); replyTo = { id: Number(d.reply), from: m?.querySelector('.meta b')?.textContent || '' }; drawReply(); $('msg').focus(); return; }
   if (d.jump) { document.getElementById('m' + d.jump)?.scrollIntoView({ behavior: 'smooth', block: 'center' }); return; }
+  if (d.older) { loadOlder(); return; }
+  if (d.histgo) { const [hr, hid] = d.histgo.split('|'); goToMessage(hr, Number(hid)); return; }
   if (d.copy) { const m = FEEDMSG.find(x => x.id === Number(d.copy)); if (!m) return; const ok = await copyText(String(m.text)); b.textContent = ok ? '복사했어요 ✓' : '복사 못 했어요'; setTimeout(() => { b.textContent = '복사'; }, 1500); return; }
   if (d.tr) return toggleTrans(Number(d.tr));
   if (d.reedit) { const m = FEEDMSG.find(x => x.id === Number(d.reedit)); if (!m) return; const box = $('msg'); box.value = String(m.text); box.dispatchEvent(new Event('input', { bubbles: true })); box.focus(); box.setSelectionRange(box.value.length, box.value.length); return; }

@@ -51,6 +51,18 @@ function createWeb(d) {
     if (!rooms.room(room)) return null;
     return rooms.feed(room, 80);
   }
+  const slim = m => ({ id: m.id, at: m.at, from: m.from, role: m.role, to: m.to, replyTo: m.replyTo, text: m.text });
+  // 가족방 전체(찾기용): 방장 열쇠로 200개씩 거슬러 읽어 1분 동안 둔다. 너무 길면 최근 2만 개까지.
+  let famCache = null, famAt = 0;
+  async function familyAll() {
+    if (famCache && Date.now() - famAt < 60e3) return famCache;
+    const all = [...channel.feed()]; let before = all.length ? Math.min(...all.map(m => m.id)) : Number.MAX_SAFE_INTEGER;
+    for (let i = 0; i < 100 && before > 1 && channel.older; i++) {
+      const page = await channel.older(before, 200); if (!page.length) break;
+      all.unshift(...page); before = page[0].id;
+    }
+    famCache = all; famAt = Date.now(); return all;
+  }
   function roomList() {
     const st = channel.feed(), last = st[st.length - 1], read = seratalkRead();
     return [{ id: 'seratalk', kind: 'seratalk', name: familyName, last: last ? { from: last.from, text: String(last.text || '').slice(0, 80), id: last.id } : null,
@@ -116,7 +128,28 @@ function createWeb(d) {
     if (req.method === 'GET') return (async () => {
       try {
         if (p === '/api/state') return send(200, { ...state(), uiVersion: uiVersion(), rooms: roomList(), prefs: prefs.get(), version: (u => u.version + (u.commit ? ' · ' + u.commit : ''))(updaterStatus()) });
+        if (p === '/api/feed' && q('before')) {
+          // 지난 글 더 보기: before보다 앞의 글을 limit개(최대 200), 오래된 것부터
+          const room = String(q('room') || ''), before = Number(q('before')), limit = Number(q('limit')) || 60;
+          if (!Number.isSafeInteger(before) || before < 1) return send(400, { error: 'before' });
+          if (room === 'seratalk') { if (!channel.older) return send(200, { messages: [] }); try { return send(200, { messages: (await channel.older(before, limit)).map(slim) }); } catch { return send(502, { error: 'CHANNEL_HTTP' }); } }
+          if (!rooms.room(room)) return send(404, { error: 'room' });
+          return send(200, { messages: rooms.older(room, before, limit) });
+        }
         if (p === '/api/feed') { const f = feed(String(q('room') || '')); return f ? send(200, { messages: f }) : send(404, { error: 'room' }); }
+        // 지난 대화 찾기: 가족방과 모든 방의 글에서 낱말이 모두 들어간 글, 최근 것부터 60개
+        if (p === '/api/history/search') {
+          const words = String(q('q') || '').toLowerCase().split(/\s+/).filter(Boolean).slice(0, 6);
+          if (!words.length || words.join('').length < 1) return send(200, { hits: [] });
+          const hit = (room, name, m) => { const t = String(m.text || ''), st = Math.max(0, t.toLowerCase().indexOf(words[0]) - 60);
+            return { room, roomName: name, id: m.id, at: m.at, from: m.from, text: (st > 0 ? '…' : '') + t.slice(st, st + 180).replace(/\s+/g, ' ') + (t.length > st + 180 ? '…' : '') }; };
+          const match = m => { const low = (String(m.text || '') + ' ' + String(m.from || '')).toLowerCase(); return words.every(w => low.includes(w)); };
+          const hits = [];
+          try { for (const m of await familyAll()) if (match(m)) hits.push(hit('seratalk', familyName, m)); } catch { /* 가족방을 못 읽어도 다른 방은 찾음 */ }
+          for (const r of rooms.rooms()) { for (const m of rooms.feed(r.id, 1e9)) if (match(m)) hits.push(hit(r.id, r.name, m)); }
+          hits.sort((x, y) => String(y.at || '').localeCompare(String(x.at || '')) || y.id - x.id);
+          return send(200, { hits: hits.slice(0, 60), more: hits.length > 60 });
+        }
         if (p === '/api/settings') return send(200, settings.get());
         if (p === '/api/settings/export') return send(200, exportSettings({ settings, prefs, version: updater.status().version }));
         // 모델 목록: 저장된 키로 그 회사 /models 를 받아 고르게. 키·응답 원문은 안 돌려줌

@@ -28,7 +28,7 @@ function createFakeSeratalk(members) {
       const args = body ? JSON.parse(body) : {};
       calls.push({ who: who.name, tool, args });
       if (tool === 'read_messages') {
-        const list = messages.filter(m => visible(m, who)).slice(-(args.limit || 30));
+        const list = messages.filter(m => visible(m, who) && (!args.before || m.id < args.before)).slice(-(args.limit || 30));
         return res.end(JSON.stringify({ ok: true, text: list.length ? '--- 아래는 ---\n' + list.map(fmt).join('\n\n') + '\n--- 끝 ---' : '(새 글 없음)' }));
       }
       if (tool === 'send_message') { const m = add(who.name, args.text, { to: args.to, reply_to: args.reply_to }); return res.end(JSON.stringify({ ok: true, text: '보냄: #' + m.id })); }
