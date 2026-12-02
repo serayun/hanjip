@@ -1,0 +1,36 @@
+# Builds hanjip-<version>.zip and publishes a GitHub Release when a version tag (v1.2.3) is pushed.
+# The release notes are the message of the annotated tag.
+# The updater checks this file's SHA-256 against serayun.com/hanjip/releases.json before installing.
+name: release
+on:
+  push:
+    tags: ['v[0-9]+.[0-9]+.[0-9]+']
+permissions:
+  contents: write
+jobs:
+  release:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+      - name: Check version
+        run: |
+          v="${GITHUB_REF_NAME#v}"
+          p="$(node -p "require('./package.json').version")"
+          test "$v" = "$p" || { echo "tag $v does not match package.json $p"; exit 1; }
+          echo "V=$v" >> "$GITHUB_ENV"
+      - name: Build ZIP (fixed file order and times, same content gives the same file)
+        run: |
+          stage="$(mktemp -d)"; top="$stage/hanjip-$V"
+          git archive --format=tar --prefix="hanjip-$V/" HEAD | tar -x -C "$stage"
+          find "$top" -exec touch -h -d '2026-01-01T00:00:00Z' {} +
+          (cd "$stage" && find "hanjip-$V" -type f | LC_ALL=C sort > files.txt && TZ=UTC zip -q -X -D "$GITHUB_WORKSPACE/hanjip-$V.zip" -@ < files.txt)
+          sha256sum "hanjip-$V.zip"; stat -c '%s bytes' "hanjip-$V.zip"
+      - name: Publish release
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          git for-each-ref "refs/tags/$GITHUB_REF_NAME" --format='%(contents)' > notes.md
+          test -s notes.md || echo "Hanjip $V" > notes.md
+          gh release create "$GITHUB_REF_NAME" "hanjip-$V.zip" --title "Hanjip $V" --notes-file notes.md --verify-tag
