@@ -1,14 +1,22 @@
-# Builds hanjip-<version>.zip and publishes a GitHub Release when a version tag (v1.2.3) is pushed.
-# The release notes are the message of the annotated tag.
+# Builds hanjip-<version>.zip and publishes a GitHub Release v<version> (version from package.json).
+# Start it from Actions → release → Run workflow, or by pushing a version tag (v1.2.3).
+# Notes: the annotated tag's message if there is one, otherwise the text typed into Run workflow.
 # The updater checks this file's SHA-256 against serayun.com/hanjip/releases.json before installing.
 name: release
 on:
   push:
     tags: ['v[0-9]+.[0-9]+.[0-9]+']
+  workflow_dispatch:
+    inputs:
+      notes:
+        description: Release notes (optional)
+        required: false
 permissions:
   contents: write
 jobs:
   release:
+    # Manual runs only from the default branch, so a Release is never cut from a side branch.
+    if: github.event_name != 'workflow_dispatch' || github.ref_name == github.event.repository.default_branch
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
@@ -16,10 +24,12 @@ jobs:
           fetch-depth: 0
       - name: Check version
         run: |
-          v="${GITHUB_REF_NAME#v}"
           p="$(node -p "require('./package.json').version")"
-          test "$v" = "$p" || { echo "tag $v does not match package.json $p"; exit 1; }
-          echo "V=$v" >> "$GITHUB_ENV"
+          if [ "$GITHUB_REF_TYPE" = tag ]; then test "${GITHUB_REF_NAME#v}" = "$p" || { echo "tag $GITHUB_REF_NAME does not match package.json $p"; exit 1; }; fi
+          echo "V=$p" >> "$GITHUB_ENV"
+          if gh release view "v$p" >/dev/null 2>&1; then echo "Release v$p already exists"; exit 1; fi
+        env:
+          GH_TOKEN: ${{ github.token }}
       - name: Build ZIP (fixed file order and times, same content gives the same file)
         run: |
           stage="$(mktemp -d)"; top="$stage/hanjip-$V"
@@ -30,7 +40,8 @@ jobs:
       - name: Publish release
         env:
           GH_TOKEN: ${{ github.token }}
+          NOTES: ${{ inputs.notes }}
         run: |
-          git for-each-ref "refs/tags/$GITHUB_REF_NAME" --format='%(contents)' > notes.md
-          test -s notes.md || echo "Hanjip $V" > notes.md
-          gh release create "$GITHUB_REF_NAME" "hanjip-$V.zip" --title "Hanjip $V" --notes-file notes.md --verify-tag
+          if [ "$GITHUB_REF_TYPE" = tag ]; then git for-each-ref "refs/tags/$GITHUB_REF_NAME" --format='%(contents)' > notes.md; else printf '%s\n' "$NOTES" > notes.md; fi
+          grep -q '[^[:space:]]' notes.md || echo "Hanjip $V" > notes.md
+          gh release create "v$V" "hanjip-$V.zip" --title "Hanjip $V" --notes-file notes.md --target "$GITHUB_SHA"
