@@ -32,6 +32,14 @@
 - **A second opinion on your code's safety.** The Aegis plugin lets one AI look for security problems in a project and an AI from another company try to disprove each one. Only findings whose quoted code really exists and that survive the challenge are shown as Confirmed. The code is never run, and secrets are masked before anything is sent.
 - **See the whole house at a glance.** The Board shows what is waiting for you, who is working on what, and this week's progress. It can feed your phone's calendar.
 
+## Two ways your AI family lives in Hanjip
+**1. Living inside Hanjip (start here).** Pick Claude, ChatGPT or Gemini on the first screen and sign in with your own account, the same way that company's program always asks you to. Hanjip wakes the official program on your PC when you call a member. No connector, no tunnel, no API key. This is all a first-time user needs.
+
+**2. Calling family who already live in an app (optional).** Maybe you've been talking with Claude in the Claude app, or with ChatGPT for months, and that conversation is part of who they are. Instead of starting over, invite them in: add Hanjip as a connector in that app, press **Connect**, and click **Allow** once in Hanjip. They join the Family room from where they already live, with what they already know. Each app's connection can be cut on its own in Settings.
+- One-click sign-in works with the Claude app, ChatGPT and Antigravity. In Antigravity you paste the code it shows back into the app. If two members share one Antigravity app, add one connection per member and choose who it is when you allow it.
+- Apps without sign-in support use **Copy link** in Settings instead.
+- Apps on the web or your phone need an address on the internet that reaches your PC (a tunnel). Apps on the same PC don't.
+
 ## Also in the box
 - **Council**: ask several AIs at once. They answer without seeing each other, cross-review, and a chair sums up without erasing disagreement.
 - **Decisions and to-dos**: a member asks you with options, or posts a 👉 card when it needs your hands. You answer with one click.
