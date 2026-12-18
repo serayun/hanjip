@@ -80,7 +80,14 @@ function createGate({ dir, io = fs, now = () => Date.now(), random = () => crypt
   const setCookie = id => `${COOKIE}=${id}; HttpOnly; SameSite=Strict; Path=/; Max-Age=${Math.floor(SESSION_MS / 1000)}`;
   const forgetAll = () => { sessions = []; links.clear(); try { writePrivate(sessFile, '[]'); } catch { /* 무시 */ } issue(); };
   issue();
-  return { issue, take, link, newSession, hasSession, cookieOf, setCookie, forgetAll, ticketFile, locked: () => protectedOk === true };
+  // 12-17 교차 검토 P1: 전용 창 껍데기가 입장권을 넘기기 전에 "이 포트가 진짜 한집인가"를 묻는다.
+  // 껍데기는 입장권 파일을 읽을 수 있고(내 계정), 한집은 메모리에 같은 입장권이 있다 → 둘만 같은 답을 만든다. 입장권 자체는 안 내보냄.
+  function prove(nonce) {
+    const n = String(nonce || '');
+    if (!ticket || !/^[0-9a-f]{32}$/.test(n)) return '';
+    return crypto.createHmac('sha256', ticket).update('hanjip-proof:' + n).digest('hex');
+  }
+  return { issue, take, link, newSession, hasSession, cookieOf, setCookie, forgetAll, prove, ticketFile, locked: () => protectedOk === true };
 }
 
 // 시작 파일 쪽: 입장권을 읽어 창 주소를 만든다(없으면 입장권 없는 주소 → 안내 화면).

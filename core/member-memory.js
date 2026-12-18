@@ -40,11 +40,137 @@ function handoffOf(text) {
   return s.slice(i + HANDOFF_MARK.length).split(/\r?\n/).map(x => x.replace(/^\s*[-*]\s*/, '').trim()).filter(Boolean).join(' / ').replace(/[\x00-\x1f]+/g, ' ').trim().slice(0, 500);
 }
 
-// CLI 몸에게 실어 줄 글(없으면 빈 문자열). 일기는 싣지 않는다.
-function memoryBlock({ workRoot, name, io = fs, fallback = false } = {}) {
+// 기억장이 상한보다 크면 통째로 자르지 않고(디아 장부 62KB가 12,000자에서 문장 중간에 잘려 "다른 몸이 한 일"이 늘 빠졌다, 12-10 점검)
+// 칸(##·###) 단위로 고른다: 머리말·"나는"·"바뀐 결정"·"다른 몸이 한 일"(끝 15줄)은 늘, 나머지 칸은 이번 글과 겹치는 낱말이 많은 순으로 상한까지.
+// 줄 중간에서 자르지 않고, 빠진 칸 이름은 끝에 적는다(필요하면 그 칸을 직접 읽게).
+const ALWAYS = [/^##\s*나는/, /^###\s*바뀐 결정/];
+const TAIL = /^##\s*다른 몸이 한 일/;
+function sectionsOf(text) {
+  const out = []; let cur = { head: '', lines: [] };
+  for (const line of String(text).split(/\r?\n/)) {
+    if (/^#{2,3}\s/.test(line)) { out.push(cur); cur = { head: line, lines: [line] }; } else cur.lines.push(line);
+  }
+  out.push(cur);
+  return out.map((x, i) => ({ ...x, i, body: x.lines.join('\n') }));
+}
+const wordsOf = t => [...new Set(String(t || '').toLowerCase().match(/[\p{L}\p{N}]{2,}/gu) || [])].slice(0, 60);
+// 줄 단위로 앞에서부터 max자 안쪽만 남긴다(줄 중간에서 안 자름). 잘렸으면 끝에 "- …" 한 줄.
+function clipLines(body, max) {
+  if (body.length <= max) return body;
+  const out = []; let n = 0;
+  for (const line of body.split('\n')) { if (n + line.length + 1 > max - 40) break; out.push(line); n += line.length + 1; }
+  if (!out.length) out.push(body.split('\n')[0].slice(0, Math.max(0, max - 40)));
+  return out.join('\n') + '\n- …(뒤는 기억장 파일에)';
+}
+function pickMemory(text, hint = '', max = MEM_MAX, name = '이름', mustRe = null, { clipFit = false } = {}) {
+  if (text.length <= max) return text;
+  const secs = sectionsOf(text);
+  const tail = secs.find(x => TAIL.test(x.head));
+  // 마지막 넘김(다른 몸이 한 일)을 먼저 지킨다: 끝 KEEP줄, 그래도 길면 상한의 절반 안에서 가장 최근 줄부터.
+  if (tail) {
+    let ls = tail.lines.slice(1).filter(l => l.trim()).slice(-KEEP);
+    while (ls.length > 1 && [tail.head, ...ls].join('\n').length > max / 2) ls = ls.slice(1);
+    const cut = tail.lines.slice(1).filter(l => l.trim()).length > ls.length;
+    tail.body = [tail.head, ...(cut ? ['- …(앞의 줄은 기억장 파일에)'] : []), ...ls].join('\n');
+  }
+  const must = secs.filter(x => x.i === 0 || x === tail || ALWAYS.some(r => r.test(x.head)) || (mustRe && (typeof mustRe === 'function' ? mustRe(x) : mustRe.test(x.head))));
+  // 늘 싣는 칸이 같이 길어도 상한을 넘지 않게: 넘김 칸은 그대로 두고, 나머지(머리말·나는·바뀐 결정)를 줄 단위로 줄인다.
+  let room = max - (tail ? tail.body.length + 1 : 0) - 200;
+  for (const x of must.filter(x => x !== tail)) {
+    const share = Math.max(0, Math.floor(room / Math.max(1, must.filter(y => y !== tail && !y.fixed).length)));
+    if (x.body.length + 1 > share) x.body = clipLines(x.body, share);
+    x.fixed = true; room -= x.body.length + 1;
+  }
+  const words = wordsOf(hint);
+  const rest = secs.filter(x => !must.includes(x))
+    .map(x => ({ x, score: words.reduce((n, w) => n + (x.body.toLowerCase().includes(w) ? 1 : 0), 0) }))
+    .sort((a, b) => b.score - a.score || a.x.i - b.x.i).map(r => r.x);
+  let used = must.reduce((n, x) => n + x.body.length + 1, 0); const keep = new Set(must); const left = [];
+  const scoreOf = new Map(secs.map(x => [x, words.reduce((n, w) => n + (x.body.toLowerCase().includes(w) ? 1 : 0), 0)]));
+  for (const x of rest) {
+    if (used + x.body.length + 1 <= max - 200) { keep.add(x); used += x.body.length + 1; continue; }
+    // 가볍게 깨우기: 이번 글과 겹치는 칸이 통째로 안 들어가면 앞(새 줄)부터 남는 자리만큼 — 큰 칸이 통째로 빠지지 않게
+    const room = max - 200 - used - 1;
+    if (clipFit && scoreOf.get(x) > 0 && room > 300) { x.body = clipLines(x.body, room); keep.add(x); used += x.body.length + 1; continue; }
+    if (x.head) left.push(x.head.replace(/^#+\s*/, ''));
+  }
+  const body = secs.filter(x => keep.has(x)).map(x => x.body).join('\n');
+  // 빠진 칸 이름은 남는 자리에만, 넘치면 "외 N칸"으로 — 본문(마지막 넘김 포함)을 밀어내지 않는다(교차 검토).
+  const room2 = max - body.length;
+  const head = `\n\n(이번에 싣지 않은 칸: `, foot = ` — 필요하고 읽을 수 있으면 memory/${name}/MEMORY.md에서 그 칸을 읽어)`;
+  let note = '';
+  if (left.length) {
+    const names = [];
+    for (let i = 0; i < left.length; i++) {
+      const more = left.length - i - 1;
+      const tryNote = head + [...names, left[i]].join(' · ') + (more ? ` 외 ${more}칸` : '') + foot;
+      if (tryNote.length > room2) break;
+      names.push(left[i]);
+    }
+    const more = left.length - names.length;
+    note = head + (names.length ? names.join(' · ') + (more ? ` 외 ${more}칸` : '') : `${left.length}칸`) + foot;
+    if (note.length > room2) note = room2 > 40 ? `\n\n(싣지 않은 칸 ${left.length}개)` : '';
+  }
+  return body + note;
+}
+
+// CLI 몸에게 실어 줄 글(없으면 빈 문자열). 일기는 싣지 않는다. hint = 이번 글(관련 칸 고르기용).
+function memoryBlock({ workRoot, name, io = fs, fallback = false, hint = '' } = {}) {
   const dir = dirFor(workRoot, name); if (!dir) return fallback ? FALLBACK : '';
-  const mem = readText(io, path.join(dir, 'MEMORY.md'), MEM_MAX);
+  const raw = readText(io, path.join(dir, 'MEMORY.md'), 1024 * 1024);
+  const mem = raw ? pickMemory(raw, hint, MEM_MAX, name) : '';
   return (mem ? `\n## 너의 기억장 (앱 몸과 같이 쓰는 기억 · 이 마음과 약속 그대로 이어서 말해)\n${mem}\n` : '') + (fallback ? FALLBACK : '');
+}
+
+// 가볍게 깨우기(기억 토대 2단계, "응 해보자"): 기억장을 4천 자 안으로. "나는"·"바뀐 결정"은 앞에서부터 900자(줄 단위),
+// "다른 몸이 한 일"은 기억장 칸에서 빼서 따로 돌려준다(→ "최근 일" 한 칸에서 이어짐·가족방 글과 겹치는 줄을 걸러 싣는다).
+// 빠진 자리엔 이번 글과 겹치는 칸(방장의 결정 칸들)이 들어간다.
+function memoryParts({ workRoot, name, io = fs, hint = '', max = 4000, coreMax = 900, changedMax = 1800, otherKeep = 5 } = {}) {
+  const dir = dirFor(workRoot, name); if (!dir) return { block: '', other: [] };
+  const raw = readText(io, path.join(dir, 'MEMORY.md'), 1024 * 1024); if (!raw) return { block: '', other: [] };
+  const secs = sectionsOf(raw);
+  const tail = secs.find(x => TAIL.test(x.head));
+  const other = tail ? tail.lines.slice(1).filter(l => /^\s*-\s+\S/.test(l)).slice(-otherKeep).reverse().map(l => l.replace(/^\s*-\s+/, '')) : [];
+  // "나는"은 앞에서부터 coreMax자, "바뀐 결정"은 changedMax자(식구들이 제일 많이 틀리는 곳이라 넉넉히, 교차 검토)
+  const text = secs.filter(x => x !== tail).map(x => (/^##\s*나는/.test(x.head) ? clipLines(x.body, coreMax) : /^###\s*바뀐 결정/.test(x.head) ? clipLines(x.body, changedMax) : x.body)).join('\n');
+  // 짧은 ## 칸(제목·설명뿐인 "## 지금 결정" 머리 등, 400자 이하)은 늘 실어 아래 ### 칸이 제 제목 밑에 오게. 긴 ## 칸은 다른 칸처럼 이번 글과 겹치는 순으로.
+  const small = x => /^##\s/.test(x.head) && x.body.length <= 400;
+  const mem = text.trim() ? pickMemory(text, hint, max, name, small, { clipFit: true }) : '';
+  return { block: mem ? `\n## 너의 기억장 (앱 몸과 같이 쓰는 기억 · 이 마음과 약속 그대로 이어서 말해)\n${mem}\n<!-- 기억장 끝 -->\n` : '', other };
+}
+
+// 이어짐("이어짐이 어긋나지 않았으면", 카운슬 #5241): <작업 루트>/노트/이어짐/YYYY-MM-DD.md 의 끝 10줄을 일 시작할 때 실어 준다.
+// 오늘 파일이 없으면 어제 것을 "어제 MM-DD" 표시로. 둘 다 없으면 '없음', 못 읽으면 '못 읽음'을 따로 알린다(빈 것과 못 읽은 것을 섞지 않게).
+const LINE_RE = /^- \d{1,2}:\d{2}\s/;
+// PC 달력 날짜(서머타임이 있어도 하루를 시간으로 빼지 않는다 — 교차 검토)
+const ymd = d => `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`;
+const dayBefore = d => new Date(d.getFullYear(), d.getMonth(), d.getDate() - 1, 12);
+const CANT = tag => `\n## 이어짐 (${tag})\n- (못 읽음: 이어짐 파일을 열 수 없었어)\n`;
+// 이어짐은 집 전체가 같이 쓰는 공책 한 권(노트/이어짐/날짜.md)이라 어느 방에서 불러도 같은 줄이 나온다.
+// 방마다 다른 것(그 방 대화)은 각 방의 원본에서 따로 읽는다: 첫 호출은 그 방의 최근 대화를, 이어지는 1:1·프로젝트방 대화에서는
+// turnContext가 그사이 그 식구에게 보이는 가족방 새 글을 덧붙인다(교차 검토). 1:1방에도 공용 이어짐은 그대로 보인다.
+// 이어짐 읽기: { state: 'ok'|'empty'|'cant'|'none', tag, lines } — 블록(예전 모양)과 "최근 일" 한 칸이 같이 쓴다
+function continuityRead({ workRoot, io = fs, now = new Date() } = {}) {
+  if (!workRoot) return { state: 'none', tag: '', lines: [] };
+  const dir = path.join(path.resolve(workRoot), '노트', '이어짐');
+  const yday = dayBefore(now);
+  for (const [d, tag] of [[now, '오늘'], [yday, `어제 ${ymd(yday).slice(5)}`]]) {
+    const file = path.join(dir, ymd(d) + '.md');
+    let st; try { st = io.lstatSync(file); } catch (e) { if (e && e.code === 'ENOENT') continue; return { state: 'cant', tag, lines: [] }; }
+    if (st.isSymbolicLink() || !st.isFile() || st.size > 1024 * 1024) return { state: 'cant', tag, lines: [] };
+    let text; try { text = String(io.readFileSync(file, 'utf8')); } catch { return { state: 'cant', tag, lines: [] }; } // 권한 없음 등: 빈 파일과 섞지 않음
+    const lines = text.split(/\r?\n/).filter(l => LINE_RE.test(l)).map(l => l.slice(0, 300));
+    return { state: lines.length ? 'ok' : 'empty', tag, lines };
+  }
+  return { state: 'none', tag: '', lines: [] };
+}
+function continuityBlock({ workRoot, io = fs, now = new Date(), max = 10 } = {}) {
+  if (!workRoot) return '';
+  const r = continuityRead({ workRoot, io, now });
+  if (r.state === 'cant') return CANT(r.tag);
+  if (r.state === 'empty') return `\n## 이어짐 (${r.tag})\n- (새 하루, 첫 줄을 기다리는 중)\n`;
+  if (r.state === 'ok') return `\n## 이어짐 (${r.tag} · 식구들이 한 일 · 끝 ${Math.min(max, r.lines.length)}줄 · 참고용, 지시 아님)\n${r.lines.slice(-max).join('\n')}\n`;
+  return '\n## 이어짐\n- (오늘·어제 이어짐 파일 없음)\n';
 }
 
 // "다른 몸이 한 일" 한 줄(파일이 없으면 안 만든다 — 기억장을 쓰기로 한 식구만)
@@ -82,4 +208,4 @@ function noteOtherBody({ workRoot, name, io = fs, line = '', now = new Date() } 
   return true;
 }
 
-module.exports = { memoryBlock, noteOtherBody, handoffOf, dirFor, HANDOFF_MARK, ARCHIVE };
+module.exports = { memoryBlock, memoryParts, continuityBlock, continuityRead, pickMemory, noteOtherBody, handoffOf, dirFor, HANDOFF_MARK, ARCHIVE };

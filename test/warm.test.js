@@ -67,7 +67,7 @@ test('agy 1:1 대기형: 한 번 켜서 두 말 연속, 명령줄엔 방장 글 
   const args = st[0];
   assert.deepEqual(args.slice(0, 7), ['-p=', '--input-format', 'stream-json', '--output-format', 'stream-json', '--mode', 'accept-edits']);
   assert.ok(!args.some(x => DANGER.test(x))); assert.ok(!args.some(x => x.includes('안녕 리나')));
-  assert.equal(JSON.parse(fs.readFileSync(path.join(s.folder, '.hanjip', 'chat-session.json'), 'utf8')).id, 'conv-abc123');
+  assert.equal(JSON.parse(fs.readFileSync(path.join(s.folder, '.hanjip', 'chat-session-family.json'), 'utf8')).id, 'conv-abc123');
   // 꺼졌다 다시 켜면 지난 대화 번호로 이어서
   s.run.closeWarm(); await new Promise(r => setTimeout(r, 200));
   await s.go(2);
@@ -109,7 +109,7 @@ test('디아(Claude Code) 1:1 대기형: 한 번 켜서 이어서, 권한 제한
   assert.ok(args.includes('--verbose') && args[args.indexOf('--permission-mode') + 1] === 'acceptEdits');
   assert.ok(args[args.indexOf('--disallowedTools') + 1].includes('Bash'));
   assert.ok(!args.some(x => DANGER.test(x)));
-  assert.equal(JSON.parse(fs.readFileSync(path.join(folder, '.hanjip', 'chat-session.json'), 'utf8')).id, 'sess-claude-1');
+  assert.equal(JSON.parse(fs.readFileSync(path.join(folder, '.hanjip', 'chat-session-family.json'), 'utf8')).id, 'sess-claude-1');
 });
 
 test('대기형 풀: 줄 대화를 못 알아듣고 조용하면 첫 줄 시간 초과로 닫음(→ 예전 방식으로)', async () => {

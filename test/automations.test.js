@@ -22,7 +22,7 @@ test('다음 실행: 매일·평일·매주·매달·한 번', () => {
 });
 
 function make(t, extra = {}) {
-  const d = fs.mkdtempSync(path.join(os.tmpdir(), 'hj-auto-')); t.after(() => fs.rmSync(d, { recursive: true, force: true }));
+  const d = fs.mkdtempSync(path.join(os.tmpdir(), 'hj-auto-')); t.after(() => fs.rmSync(d, { recursive: true, force: true, maxRetries: 10, retryDelay: 200 }));
   let clock = local(2026, 11, 9, 7, 59), stopped = false; const fired = [];
   const a = createAutomations({ file: path.join(d, 'auto.json'), now: () => clock, workers: () => ['디아', '세라'], isStopped: () => stopped,
     fire: async x => { fired.push(x.name); return { messageId: 1000000000 + fired.length }; }, ...extra });
@@ -81,7 +81,7 @@ test('한 번짜리는 실행 뒤 꺼짐, 지금 한 번 실행·실패 기록',
 
 test('자동화 글: 방장 이름으로 올라가 식구를 부르고, 인터넷 읽기는 그 글에만', t => {
   const { createLocalChannel } = require('../channels/local');
-  const d = fs.mkdtempSync(path.join(os.tmpdir(), 'hj-autoroom-')); t.after(() => fs.rmSync(d, { recursive: true, force: true }));
+  const d = fs.mkdtempSync(path.join(os.tmpdir(), 'hj-autoroom-')); t.after(() => fs.rmSync(d, { recursive: true, force: true, maxRetries: 10, retryDelay: 200 }));
   const calls = [];
   const rooms = createLocalChannel({ dir: path.join(d, 'data'), owner: '방장', workers: () => ['디아'], workRoot: path.join(d, 'w'), onCall: (n, id) => calls.push([n, id]) });
   const r = rooms.create({ kind: 'chat', name: '자동화' });
@@ -109,7 +109,7 @@ test('인터넷 읽기: Claude Code는 그 일에만 WebSearch·WebFetch, 셸은
 
 test('자동화 글인지 알 수 있다(한집 상황을 붙이려고), 보통 글은 아님', t => {
   const { createLocalChannel } = require('../channels/local');
-  const d = fs.mkdtempSync(path.join(os.tmpdir(), 'hj-autoof-')); t.after(() => fs.rmSync(d, { recursive: true, force: true }));
+  const d = fs.mkdtempSync(path.join(os.tmpdir(), 'hj-autoof-')); t.after(() => fs.rmSync(d, { recursive: true, force: true, maxRetries: 10, retryDelay: 200 }));
   const rooms = createLocalChannel({ dir: path.join(d, 'data'), owner: '방장', workers: () => ['디아'], workRoot: path.join(d, 'w') });
   const r = rooms.create({ kind: 'chat', name: '자동화' });
   const a = rooms.say(r.id, '@디아 브리핑', { auto: { id: 'a1', name: '아침 브리핑', web: true } }), b = rooms.say(r.id, '@디아 그냥');
@@ -118,7 +118,7 @@ test('자동화 글인지 알 수 있다(한집 상황을 붙이려고), 보통 
 
 test('대화방·1:1방의 사람 글은 대화 모드, 자동화·첨부·프로젝트는 일감 모드', t => {
   const { createLocalChannel } = require('../channels/local');
-  const d = fs.mkdtempSync(path.join(os.tmpdir(), 'hj-chatroom-')); t.after(() => fs.rmSync(d, { recursive: true, force: true }));
+  const d = fs.mkdtempSync(path.join(os.tmpdir(), 'hj-chatroom-')); t.after(() => fs.rmSync(d, { recursive: true, force: true, maxRetries: 10, retryDelay: 200 }));
   const rooms = createLocalChannel({ dir: path.join(d, 'data'), owner: '방장', workers: () => ['디아'], workRoot: path.join(d, 'w') });
   const chat = rooms.create({ kind: 'chat', name: '수다' });
   const a = rooms.say(chat.id, '@디아 안녕');

@@ -4,7 +4,7 @@ const assert = require('node:assert/strict');
 const fs = require('node:fs'), os = require('node:os'), path = require('node:path');
 const { createMemory, tokens } = require('../core/memory');
 
-const tmp = t => { const d = fs.mkdtempSync(path.join(os.tmpdir(), 'mem-')); t.after(() => fs.rmSync(d, { recursive: true, force: true })); return path.join(d, 'data', 'memory.json'); };
+const tmp = t => { const d = fs.mkdtempSync(path.join(os.tmpdir(), 'mem-')); t.after(() => fs.rmSync(d, { recursive: true, force: true, maxRetries: 10, retryDelay: 200 })); return path.join(d, 'data', 'memory.json'); };
 
 test('기억: 남기기·찾기·지우기·모두 지우기, 파일에 저장되고 다시 열어도 그대로', t => {
   const f = tmp(t), m = createMemory({ file: f });

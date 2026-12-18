@@ -33,7 +33,7 @@ test('교차 검토: 읽기 전용을 못 지키는 프로그램(agy)은 아예 
   const { createCliWorker } = require('../core/workers/cli-agent');
   const { createGitEvidence } = require('../core/workers/git-evidence');
   const FAKE = path.join(__dirname, 'fake-cli.js');
-  const dir = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), 'ro-'))); t.after(() => fs.rmSync(dir, { recursive: true, force: true }));
+  const dir = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), 'ro-'))); t.after(() => fs.rmSync(dir, { recursive: true, force: true, maxRetries: 10, retryDelay: 200 }));
   const tmp = path.join(dir, 'tmp'); fs.mkdirSync(tmp); const folder = path.join(dir, 'job'); fs.mkdirSync(folder);
   const run = createCliWorker({ kind: 'agy', name: '리나', exe: FAKE, evidence: createGitEvidence(), tmpDir: tmp, policyDir: path.join(dir, 'local'),
     readMessage: () => ({ from: '방장', text: '회의', readOnly: true }) });

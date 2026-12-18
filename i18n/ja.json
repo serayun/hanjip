@@ -115,7 +115,7 @@
   "hanjip.noModel": "使えるモデルを選べませんでした（接続・キーを確認）。何も変更していません。",
   "keys.removeFailed": "{label} のキーを削除できませんでした（使用中または権限なし）。キーはそのまま残っています。",
   "hanjip.memberAdded": "SeraTalk のメンバーに {names} を追加しました（ボット）。SeraTalk を再起動すると @{names} で呼べます。",
-  "agy.off": "⏸ Hanjip は Antigravity を代わりに実行しません(Google の規約上、アカウントが停止される恐れがあるため)。この作業は Antigravity アプリで直接頼んでください — アプリを Hanjip の MCP につなぐと家族ルームを読み書きできます(⚙ 設定 → アプリで参加するメンバー → 接続アドレスをコピー)。",
+  "agy.off": "⏸ この PC で Antigravity CLI が見つかりません。この作業は Antigravity アプリに直接頼むか、⚙ 設定 → メンバーで Antigravity の実行ファイルを探してください(Antigravity_CLI_설치.bat)。",
   "log.start": "Hanjip 起動: {members}",
   "log.startNone": "Hanjip 起動: メンバーはまだいません",
   "log.ui": "Hanjip 画面: {url}",
@@ -149,5 +149,7 @@
   "dispatcher.noResult": " · 結果の行なし(終わったか直接確認してください)",
   "dispatcher.result.fail": " · メンバーが「失敗」と報告",
   "dispatcher.result.partial": " · メンバーが「一部のみ」と報告",
-  "dispatcher.result.files": " · メンバーはファイル{files}件を変更したと報告しましたが、実際に変更されたファイルはありません"
+  "dispatcher.result.files": " · メンバーはファイル{files}件を変更したと報告しましたが、実際に変更されたファイルはありません",
+  "dispatcher.result.filesMore": " · メンバーはファイル{files}件を変更したと報告しましたが、実際に変更されたのは{real}件です",
+  "dispatcher.result.filesHidden": " · メンバーは変更なしと報告しましたが、実際には{real}件のファイルが変更されています"
 }

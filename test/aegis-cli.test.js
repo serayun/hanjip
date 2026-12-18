@@ -7,7 +7,8 @@ const { EventEmitter } = require('node:events');
 const { createCliRun, readOnlyArgs, GEMINI_RO_POLICY } = require('../plugins/aegis/cli-run');
 const { createAegis } = require('../plugins/aegis/aegis');
 
-const realish = prefix => prefix + crypto.randomBytes(30).toString('base64').replace(/[^A-Za-z0-9]/g, '').slice(0, 36);
+// 가짜 열쇠는 늘 진짜와 같은 길이로(30바이트면 100번에 4번쯤 36자가 안 돼 '열쇠 아님'으로 보여 시험이 혼자 걸렸다, 12-15 윈도 CI)
+const realish = prefix => prefix + crypto.randomBytes(48).toString('base64').replace(/[^A-Za-z0-9]/g, '').slice(0, 36);
 const GH = realish(['gh', 'p_'].join(''));
 const EXE = process.platform === 'win32' ? 'C:\\x\\claude.exe' : '/usr/bin/claude';
 
@@ -40,7 +41,7 @@ test('읽기 전용 실행 옵션: Claude는 허용 목록 없이 쓰기·셸·�
 test('실행: 사본 폴더에서, 요청은 표준 입력, 다른 서비스 열쇠는 안 넘김, 답 꺼냄', async t => {
   const { spawn, calls } = fakeSpawn(() => JSON.stringify({ result: '{"findings":[]}', is_error: false }));
   const run = createCliRun({ kind: 'claude-code', exe: EXE, spawn, env: { PATH: '/bin', GITHUB_TOKEN: 'secret-value-here', ANTHROPIC_MODEL: 'own', ANTHROPIC_API_KEY: 'synthetic-value-x', anthropic_auth_token: 'synthetic-y' } });
-  const cwd = fs.mkdtempSync(path.join(os.tmpdir(), 'aegis-ro-')); t.after(() => fs.rmSync(cwd, { recursive: true, force: true }));
+  const cwd = fs.mkdtempSync(path.join(os.tmpdir(), 'aegis-ro-')); t.after(() => fs.rmSync(cwd, { recursive: true, force: true, maxRetries: 10, retryDelay: 200 }));
   const r = await run({ cwd, prompt: 'look' });
   assert.equal(r.text, '{"findings":[]}');
   assert.equal(calls[0].opts.cwd, cwd); assert.equal(calls[0].opts.shell, false); assert.equal(calls[0].input, 'look');
@@ -55,7 +56,7 @@ test('실행: 사본 폴더에서, 요청은 표준 입력, 다른 서비스 열
 
 test('전체 흐름(구독 멤버 두 회사): 비밀 가린 사본만 읽고, 다른 회사 반증 실패 = 확인됨, 비용 0, 사본 지움', async t => {
   const src = fs.mkdtempSync(path.join(os.tmpdir(), 'aegis-src-')), dir = fs.mkdtempSync(path.join(os.tmpdir(), 'aegis-data-'));
-  t.after(() => { fs.rmSync(src, { recursive: true, force: true }); fs.rmSync(dir, { recursive: true, force: true }); });
+  t.after(() => { fs.rmSync(src, { recursive: true, force: true, maxRetries: 10, retryDelay: 200 }); fs.rmSync(dir, { recursive: true, force: true, maxRetries: 10, retryDelay: 200 }); });
   fs.writeFileSync(path.join(src, 'server.js'), [
     "const { exec } = require('node:child_process');",
     "require('http').createServer((req, res) => {",

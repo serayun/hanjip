@@ -12,7 +12,7 @@ test('crc32·주소', () => {
 });
 
 test('.mcpb는 열리는 ZIP이고 manifest에 다리·주소가 있음', t => {
-  const d = fs.mkdtempSync(path.join(os.tmpdir(), 'hj-mcpb-')); t.after(() => fs.rmSync(d, { recursive: true, force: true }));
+  const d = fs.mkdtempSync(path.join(os.tmpdir(), 'hj-mcpb-')); t.after(() => fs.rmSync(d, { recursive: true, force: true, maxRetries: 10, retryDelay: 200 }));
   const url = localUrl(8730, 'b'.repeat(64));
   const p = mcpb({ name: '제이미', url, version: '1.7.0' });
   assert.match(p.file, /^hanjip-[a-z0-9]+\.mcpb$/);
@@ -28,22 +28,25 @@ test('.mcpb는 열리는 ZIP이고 manifest에 다리·주소가 있음', t => {
 });
 
 test('다리 프로그램: stdio 한 줄 → 한집 문 POST → 답 한 줄, 알림엔 답 없음, 한집이 꺼져 있으면 오류 답', async t => {
-  const d = fs.mkdtempSync(path.join(os.tmpdir(), 'hj-br-')); t.after(() => fs.rmSync(d, { recursive: true, force: true }));
+  const d = fs.mkdtempSync(path.join(os.tmpdir(), 'hj-br-')); t.after(() => fs.rmSync(d, { recursive: true, force: true, maxRetries: 10, retryDelay: 200 }));
   const got = [];
   const srv = http.createServer((req, res) => { let b = ''; req.on('data', c => { b += c; }); req.on('end', () => { got.push({ path: req.url, body: JSON.parse(b) }); const m = JSON.parse(b);
     if (m.id === undefined) { res.writeHead(202); return res.end(); } res.writeHead(200, { 'content-type': 'application/json' }); res.end(JSON.stringify({ jsonrpc: '2.0', id: m.id, result: { ok: m.method } })); }); });
   await new Promise(r => srv.listen(0, '127.0.0.1', r)); t.after(() => srv.close());
   const url = `http://127.0.0.1:${srv.address().port}/mcp/${'c'.repeat(64)}`;
   const { BRIDGE } = require('../core/app-connect'); fs.writeFileSync(path.join(d, 'index.js'), BRIDGE);
-  const run = (u, lines) => new Promise(resolve => {
+  // 답이 want줄 모일 때까지 기다림(최대 8초). 예전엔 0.7초 고정이라, 바쁜 윈도(시험 4개 동시)에선 꺼진 포트 연결 실패가 늦게 와서 혼자 걸렸다(12-16)
+  const run = (u, lines, want) => new Promise(resolve => {
     const ch = spawn(process.execPath, [path.join(d, 'index.js')], { env: { ...process.env, HANJIP_URL: u } }); let out = '';
-    ch.stdout.on('data', c => { out += c; }); for (const l of lines) ch.stdin.write(l + '\n');
-    setTimeout(() => { ch.kill(); resolve(out.trim().split('\n').filter(Boolean).map(x => JSON.parse(x))); }, 700);
+    const parse = () => out.trim().split('\n').filter(Boolean).map(x => JSON.parse(x));
+    const done = () => { clearTimeout(tm); ch.kill(); resolve(parse()); };
+    const tm = setTimeout(done, 8000);
+    ch.stdout.on('data', c => { out += c; if (out.split('\n').filter(Boolean).length >= want) setTimeout(done, 100); }); for (const l of lines) ch.stdin.write(l + '\n');
   });
-  const outs = await run(url, ['{"jsonrpc":"2.0","id":1,"method":"initialize"}', '{"jsonrpc":"2.0","method":"notifications/initialized"}', '{"jsonrpc":"2.0","id":2,"method":"tools/list"}']);
+  const outs = await run(url, ['{"jsonrpc":"2.0","id":1,"method":"initialize"}', '{"jsonrpc":"2.0","method":"notifications/initialized"}', '{"jsonrpc":"2.0","id":2,"method":"tools/list"}'], 2);
   assert.deepEqual(outs.map(o => o.id).sort(), [1, 2]);
   assert.equal(got[0].path, '/mcp/' + 'c'.repeat(64));
-  const dead = await run('http://127.0.0.1:9/mcp/x', ['{"jsonrpc":"2.0","id":5,"method":"ping"}']);
+  const dead = await run('http://127.0.0.1:9/mcp/x', ['{"jsonrpc":"2.0","id":5,"method":"ping"}'], 1);
   assert.equal(dead[0].id, 5); assert.match(dead[0].error.message, /한집/);
 });
 

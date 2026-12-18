@@ -47,9 +47,11 @@ function createPush({ dir, io = fs, fetchFn = (...a) => fetch(...a), log = () =>
     if (!/^[A-Za-z0-9_-]{80,100}$/.test(p256dh) || !/^[A-Za-z0-9_-]{16,30}$/.test(auth)) throw Object.assign(new Error('keys'), { code: 'PUSH_KEYS' });
     return { endpoint: u.href, keys: { p256dh, auth } };
   }
-  function subscribe(s, label = '') {
+  // sess = 그 폰 연결의 해시(쿠키 값 아님). 보낼 때 그 연결이 아직 살아 있는지 물어본다.
+  let allowed = () => true;
+  function subscribe(s, label = '', sess = '') {
     const sub = checkSub(s); const list = subs().filter(x => x.endpoint !== sub.endpoint);
-    list.push({ ...sub, label: String(label).slice(0, 60), made: new Date(now()).toISOString() });
+    list.push({ ...sub, label: String(label).slice(0, 60), made: new Date(now()).toISOString(), ...(/^[a-f0-9]{64}$/.test(String(sess)) ? { sess: String(sess) } : {}) });
     write(subFile, list.slice(-10)); return { ok: true, count: Math.min(list.length, 10) };
   }
   function unsubscribe(endpoint) { const list = subs(); const next = list.filter(x => x.endpoint !== String(endpoint)); write(subFile, next); return { ok: true, removed: list.length - next.length }; }
@@ -58,9 +60,12 @@ function createPush({ dir, io = fs, fetchFn = (...a) => fetch(...a), log = () =>
     const sig = crypto.sign('sha256', Buffer.from(`${head}.${body}`), { key: vapid().priv, dsaEncoding: 'ieee-p1363' });
     return `${head}.${body}.${b64u(sig)}`;
   }
-  // 모든 구독 기기에 보냄. 404/410(구독 끝남)은 목록에서 뺌. 내용·주소는 기록에 안 남김.
+  // 연결이 살아 있는 구독 기기에만 보냄(끊은 폰·방장 열쇠가 바뀐 폰은 목록에서도 뺌 — 세라 12-13). 404/410(구독 끝남)도 뺌. 내용·주소는 기록에 안 남김.
   async function send(note) {
-    const list = subs(); if (!list.length) return { sent: 0 };
+    const all = subs(); let ok; try { ok = all.map(s => !!allowed(s)); } catch { return { sent: 0 }; }   // 물어볼 수 없으면 보내지 않는다
+    const list = all.filter((s, i) => ok[i]);
+    if (list.length !== all.length) write(subFile, list);
+    if (!list.length) return { sent: 0 };
     const payload = JSON.stringify({ title: String(note.title || '한집').slice(0, 60), body: String(note.body || '').slice(0, 140), tag: String(note.tag || 'hanjip').slice(0, 40), url: '/m' });
     let sent = 0; const dead = new Set();
     await Promise.all(list.map(async s => {
@@ -74,7 +79,7 @@ function createPush({ dir, io = fs, fetchFn = (...a) => fetch(...a), log = () =>
     if (dead.size) write(subFile, subs().filter(x => !dead.has(x.endpoint)));
     return { sent, removed: dead.size };
   }
-  return { publicKey: () => vapid().pub, subscribe, unsubscribe, send, count: () => subs().length };
+  return { publicKey: () => vapid().pub, subscribe, unsubscribe, send, count: () => subs().length, only: f => { allowed = typeof f === 'function' ? f : () => true; } };
 }
 
 module.exports = { createPush, encrypt, PUSH_HOSTS };

@@ -5,6 +5,8 @@ let input = '';
 process.stdin.on('data', c => { input += c; });
 process.stdin.on('end', () => {
   fs.writeFileSync('args.json', JSON.stringify(process.argv.slice(2)));
+  // 한집이 새 세션 앞에 붙인 지난 대화(12-12)는 남겨 두고 떼어 낸 뒤 원래 글로 행동한다
+  if (input.startsWith('## 지난 대화')) { const cut = input.indexOf('\n---\n'); fs.writeFileSync('handoff.txt', input.slice(0, cut)); input = input.slice(cut + 5); }
   if (/잠깐 멈춰/.test(input)) return setTimeout(() => {}, 60000); // 오래 걸리는 일
   if (/이상한 출력/.test(input)) { process.stdout.write('not json'); return; }
   const line = o => process.stdout.write(JSON.stringify(o) + '\n');
@@ -27,6 +29,12 @@ process.stdin.on('end', () => {
     const i = process.argv.indexOf('--resume');
     if (i > 0 && /잊어/.test(input)) { process.stderr.write('No conversation found'); process.exitCode = 1; return; }
     process.stdout.write(JSON.stringify({ type: 'result', is_error: false, result: i > 0 ? '이어서: ' + process.argv[i + 1] : '처음 대화', session_id: 'sess-' + (i > 0 ? 'next' : 'first0') }));
+    return;
+  }
+  // 집 장부 시험(3단계): 방장 글의 "장부시험: …" 뒤를 그대로 [장부] 줄로 + 말을 바꾼 줄 하나(이건 장부에 들어가면 안 됨)
+  if (/장부시험: /.test(input)) {
+    const q = (input.match(/장부시험: ([^\n]+)/) || [])[1] || '';
+    process.stdout.write(JSON.stringify({ type: 'result', is_error: false, result: `알았어\n[장부] 한집 | "${q.trim()}"\n[장부] 한집 | "방장이 대충 그렇게 정한 것 같아"` }));
     return;
   }
   if (/로그인 안 됨/.test(input)) { process.stdout.write(JSON.stringify({ type: 'result', is_error: true, result: 'Not logged in · Please run /login' })); process.exitCode = 1; return; }

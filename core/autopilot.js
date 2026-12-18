@@ -36,7 +36,7 @@ function readPlan(io, folder) {
 }
 
 function createAutopilot({ io = fs, file, rooms, names = () => [], stopped = () => false, log = () => {}, now = Date.now,
-  maxPerDay = 40, maxTries = 3, waitMinutes = 40, setTimer = setTimeout, onPass = null, headOf = null } = {}) {
+  maxPerDay = 0, maxTries = 3, waitMinutes = 40, setTimer = setTimeout, onPass = null, headOf = null } = {}) {
   let all = {};
   try { all = JSON.parse(io.readFileSync(file, 'utf8')) || {}; } catch { all = {}; }
   // 같은 폴더의 무작위 새 임시 파일(wx)에 쓰고 rename — 임시 자리에 미리 만든 링크를 따라가 바깥을 덮지 않게(교차 검토)
@@ -62,7 +62,7 @@ function createAutopilot({ io = fs, file, rooms, names = () => [], stopped = () 
     // 못 보낸 부름은 pending 에 두고 점검 때 다시(비상정지·하루 상한)
     if (stopped()) { s.paused = 'stop'; s.pending = { who, text }; s.msgId = 0; save(); return null; }
     if (s.day !== today()) { s.day = today(); s.calls = 0; }
-    if (s.calls >= maxPerDay) { s.paused = 'limit'; s.pending = { who, text }; s.msgId = 0; save(); try { rooms.notice(roomId, `⏸ 자동 진행: 오늘 부름 상한(${maxPerDay}번)에 닿아 내일 이어서 해요`); } catch { /* 없음 */ } return null; }
+    if (maxPerDay > 0 && s.calls >= maxPerDay) { s.paused = 'limit'; s.pending = { who, text }; s.msgId = 0; save(); try { rooms.notice(roomId, `⏸ 자동 진행: 오늘 부름 상한(${maxPerDay}번)에 닿아 내일 이어서 해요`); } catch { /* 없음 */ } return null; }
     const m = rooms.say(roomId, `@${who} 🤖 자동 진행 · ${text}${FRAME}`, { call: [who], auto: { id: 'autopilot', name: '자동 진행(PLAN.md)' } });
     s.calls++; s.msgId = m.id; s.waitFrom = who; s.at = now(); s.paused = ''; s.retried = false; s.lastAsk = text; delete s.pending; delete s.notBefore; save();
     return m;
@@ -117,6 +117,11 @@ function createAutopilot({ io = fs, file, rooms, names = () => [], stopped = () 
       }
       s.on = false; s.paused = 'stopped'; s.msgId = 0; s.step = 'idle'; save();
       tell(`⏸ 자동 진행을 껐어요 — ${from} 작업이 멈췄어요(대기열에서 이유 확인). 고친 뒤 다시 켜면 이 줄부터 이어가요`); return true;
+    }
+    // 한도로 끝까지 못 한 답(1.12.3, 교차 검토 P1-1): 담당·검토 모두 첫 줄만 봄. 체크·올리기 없이 [!] 표시 뒤 멈춤 — 부분 답은 방에 남아 있음
+    if ((s.step === 'work' || s.step === 'review') && /^⛔ 한도로 멈춤/.test(text)) {
+      mark(folder, s.task.i, '!'); s.on = false; s.paused = 'incomplete'; s.msgId = 0; s.step = 'idle'; save();
+      tell(`⏸ 자동 진행을 껐어요 — ${from}가 한도에 걸려 끝까지 못 했어요(PLAN.md에 [!]). 한도를 올리거나 줄을 나눈 뒤 [ ]로 바꾸고 다시 켜면 이어가요`); return true;
     }
     if (s.step === 'work') {
       const rv = reviewerFor(s, s.task.who);
@@ -177,7 +182,7 @@ function createAutopilot({ io = fs, file, rooms, names = () => [], stopped = () 
     if (on === true && !s.on) {
       if (!readPlan(io, folder)) throw fail('AUTOPILOT_PLAN');
       s.on = true; s.step = 'idle'; s.msgId = 0; s.paused = ''; delete s.skip; delete s.pending; delete s.notBefore; save();
-      try { rooms.notice(roomId, `▶ 자동 진행을 켰어요 — PLAN.md를 위에서부터 한 줄씩${s.reviewers.length ? `, 검토 ${s.reviewers.join('·')}` : ''} (하루 부름 ${maxPerDay}번까지)`); } catch { /* 없음 */ }
+      try { rooms.notice(roomId, `▶ 자동 진행을 켰어요 — PLAN.md를 위에서부터 한 줄씩${s.reviewers.length ? `, 검토 ${s.reviewers.join('·')}` : ''} ${maxPerDay > 0 ? ` (하루 부름 ${maxPerDay}번까지)` : ''}`); } catch { /* 없음 */ }
       next(roomId);
     } else if (on === false && s.on) { s.on = false; s.paused = /^[a-z-]{1,20}$/.test(String(why || '')) ? String(why) : ''; save(); try { rooms.notice(roomId, '⏸ 자동 진행을 껐어요'); } catch { /* 없음 */ } }
     else save();

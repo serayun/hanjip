@@ -115,7 +115,7 @@
   "hanjip.noModel": "쓸 수 있는 모델을 고르지 못했어요(연결·키 확인). 아무것도 바꾸지 않았어요.",
   "keys.removeFailed": "{label} 키를 지우지 못했어요(사용 중이거나 권한 없음). 키는 그대로 있어요.",
   "hanjip.memberAdded": "세라톡 멤버에 {names}을(를) 추가했어요(봇). 세라톡을 다시 켜면 @{names}로 부를 수 있어요.",
-  "agy.off": "⏸ 한집은 Antigravity를 대신 실행하지 않아요(구글 약관상 계정이 정지될 수 있어서). 이 일은 Antigravity 앱에서 직접 맡겨 주세요 — 앱을 한집 MCP로 연결하면 가족방을 읽고 쓸 수 있어요(⚙ 설정 → 앱으로 참여하는 멤버 → 연결 주소 복사).",
+  "agy.off": "⏸ 이 PC에서 Antigravity CLI를 못 찾았어요. 이 일은 Antigravity 앱에서 직접 맡기거나, ⚙ 설정 → 멤버에서 Antigravity 실행 파일을 찾아 주세요(Antigravity_CLI_설치.bat).",
   "log.start": "한집 시작: {members}",
   "log.startNone": "한집 시작: 아직 식구 없음",
   "log.ui": "한집 화면: {url}",
@@ -149,5 +149,7 @@
   "dispatcher.noResult": " · 결과 줄 없음(끝났는지 직접 확인해 주세요)",
   "dispatcher.result.fail": " · 멤버가 \"실패\"라고 남김",
   "dispatcher.result.partial": " · 멤버가 \"일부만 함\"이라고 남김",
-  "dispatcher.result.files": " · 멤버는 파일 {files}개를 바꿨다는데 실제로 바뀐 파일이 없음"
+  "dispatcher.result.files": " · 멤버는 파일 {files}개를 바꿨다는데 실제로 바뀐 파일이 없음",
+  "dispatcher.result.filesMore": " · 멤버는 파일 {files}개를 바꿨다는데 실제로 바뀐 건 {real}개",
+  "dispatcher.result.filesHidden": " · 멤버는 바뀐 파일이 없다는데 실제로 {real}개가 바뀜"
 }

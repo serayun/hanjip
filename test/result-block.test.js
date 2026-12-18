@@ -27,3 +27,12 @@ test('상태 입히기: 실패·일부·파일 수 어긋남은 확인 필요', 
   assert.equal(applyResult('completed', { status: 'ok', files: 2 }, 2).status, 'completed');
   assert.equal(applyResult('review', { status: 'ok', files: 0 }, 0).status, 'review');
 });
+
+test('말과 증거 나눠 보기(세라 12-15 감사): 부풀림·숨김은 확인 필요, 적게 말한 건 그대로, 증거 모르면 그대로', () => {
+  assert.deepEqual(applyResult('completed', { status: 'ok', files: 3 }, 1), { status: 'review', why: 'filesMore' });
+  assert.deepEqual(applyResult('completed', { status: 'ok', files: 0 }, 2), { status: 'review', why: 'filesHidden' });
+  assert.equal(applyResult('completed', { status: 'ok', files: 1 }, 3).status, 'completed');
+  assert.equal(applyResult('completed', { status: 'ok', files: 0 }, 0).status, 'completed');
+  assert.equal(applyResult('completed', { status: 'ok', files: 3 }, null).status, 'completed');
+  assert.equal(applyResult('completed', { status: 'ok', files: null }, 2).status, 'completed');
+});

@@ -13,7 +13,7 @@ const MEMBERS = [{ id: 'o', name: '방장', role: 'owner', key: K('a') }, { id: 
 const V = '2026-07-28';
 
 async function setup(t, { appDecide = () => true } = {}) {
-  const d = fs.mkdtempSync(path.join(os.tmpdir(), 'hj-door-m-')); t.after(() => fs.rmSync(d, { recursive: true, force: true }));
+  const d = fs.mkdtempSync(path.join(os.tmpdir(), 'hj-door-m-')); t.after(() => fs.rmSync(d, { recursive: true, force: true, maxRetries: 10, retryDelay: 200 }));
   fs.writeFileSync(path.join(d, 'members.json'), JSON.stringify({ members: MEMBERS }));
   const store = createStore(path.join(d, 'data'));
   const members = () => MEMBERS.map(({ key, ...m }) => m);
@@ -107,7 +107,7 @@ test('결정 질문: 위조 상태·거절(decline)·기능 꺼짐·elicitation 
 
 // 1.9 연결된 폰 목록·끊기(Orca에서 배움): 만료 안 된 것만, 해시 앞 12자로 하나씩 또는 모두
 test('연결된 폰: 목록은 만료 안 된 것만, 하나 끊기·모두 끊기', async t => {
-  const d = fs.mkdtempSync(path.join(os.tmpdir(), 'hj-phones-')); t.after(() => fs.rmSync(d, { recursive: true, force: true }));
+  const d = fs.mkdtempSync(path.join(os.tmpdir(), 'hj-phones-')); t.after(() => fs.rmSync(d, { recursive: true, force: true, maxRetries: 10, retryDelay: 200 }));
   fs.writeFileSync(path.join(d, 'members.json'), JSON.stringify({ members: MEMBERS }));
   const now = Date.now();
   fs.writeFileSync(path.join(d, 'phone-sessions.json'), JSON.stringify({

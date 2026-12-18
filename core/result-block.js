@@ -42,7 +42,13 @@ function applyResult(status, rb, evidenceFiles) {
   if (!rb) return { status, why: '' };
   if (rb.status === 'fail') return { status: 'review', why: 'fail' };
   if (rb.status === 'partial') return { status: 'review', why: 'partial' };
-  if (Number.isInteger(rb.files) && rb.files > 0 && evidenceFiles === 0) return { status: 'review', why: 'files' };
+  // 말과 증거를 나눠 본다(세라 12-15 감사): 증거를 알 때만, 멤버가 말한 파일 수가 실제보다 많거나(부풀림)
+  // "0개"라 했는데 실제로 바뀌었으면(숨김) 확인 필요. 실제보다 적게 말한 건 해가 적어 그대로 둔다.
+  if (Number.isInteger(rb.files) && Number.isInteger(evidenceFiles)) {
+    if (rb.files > 0 && evidenceFiles === 0) return { status: 'review', why: 'files' };
+    if (rb.files > evidenceFiles) return { status: 'review', why: 'filesMore' };
+    if (rb.files === 0 && evidenceFiles > 0) return { status: 'review', why: 'filesHidden' };
+  }
   return { status, why: '' };
 }
 

@@ -34,5 +34,5 @@ test('다른 방: older(room, before)는 그 방 글에서만, 앞의 글만', (
     assert.ok(old.every(m => /^하나 /.test(m.text)), '다른 방 글은 안 섞임');
     assert.deepEqual(rooms.older(r1.id, 'x'), []);
     assert.equal(rooms.older(r1.id, ids[0]).length, 0);
-  } finally { fs.rmSync(d, { recursive: true, force: true }); }
+  } finally { fs.rmSync(d, { recursive: true, force: true, maxRetries: 10, retryDelay: 200 }); }
 });

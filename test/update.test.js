@@ -21,7 +21,7 @@ const git = (cwd, ...a) => execFileSync('git', ['-c', 'user.name=t', '-c', 'user
 
 test('업데이트: 복사본은 버전만, 연결(tools/Hanjip-Update-Setup.bat과 같은 순서) 뒤엔 확인·받기(fast-forward), .local은 그대로', async t => {
   const d = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), 'upd-')));
-  t.after(() => fs.rmSync(d, { recursive: true, force: true }));
+  t.after(() => fs.rmSync(d, { recursive: true, force: true, maxRetries: 10, retryDelay: 200 }));
   const src = path.join(d, 'src'); fs.mkdirSync(src);
   git(src, 'init', '-q', '-b', 'main');
   fs.writeFileSync(path.join(src, 'package.json'), '{"version":"0.2.0"}'); fs.writeFileSync(path.join(src, '.gitignore'), '.local/\n');
@@ -72,7 +72,7 @@ test('저장소 이사(우리 집만): origin이 옛 주소이고 새 주소에 
 
 test('ZIP으로 받은 공개판: 새 버전이면 ZIP을 받아 덮어쓰고 .local·.git은 그대로, 같거나 낮으면 안 받음', { skip: process.platform === 'win32' }, async t => {
   const d = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), 'updz-')));
-  t.after(() => fs.rmSync(d, { recursive: true, force: true }));
+  t.after(() => fs.rmSync(d, { recursive: true, force: true, maxRetries: 10, retryDelay: 200 }));
   const pc = path.join(d, 'pc'); fs.mkdirSync(path.join(pc, '.local'), { recursive: true });
   fs.writeFileSync(path.join(pc, 'package.json'), '{"version":"0.2.0"}'); fs.writeFileSync(path.join(pc, 'app.js'), '// old');
   fs.writeFileSync(path.join(pc, '.local', 'hanjip.json'), '{"keep":true}');
@@ -96,7 +96,7 @@ test('ZIP으로 받은 공개판: 새 버전이면 ZIP을 받아 덮어쓰고 .l
 
 test('ZIP 업데이트: 받은 파일이 ZIP이 아니면 아무것도 안 바꿈', async t => {
   const d = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), 'updz2-')));
-  t.after(() => fs.rmSync(d, { recursive: true, force: true }));
+  t.after(() => fs.rmSync(d, { recursive: true, force: true, maxRetries: 10, retryDelay: 200 }));
   fs.writeFileSync(path.join(d, 'package.json'), '{"version":"0.2.0"}');
   const fetchFn = releaseFetch(() => Buffer.from('<html>not a zip</html>'.repeat(100)), { version: '9.0.0' });
   const u = createUpdater({ root: d, fetchFn, tmp: d, platform: 'linux', run: () => { throw new Error('풀면 안 됨'); } });
@@ -106,7 +106,7 @@ test('ZIP 업데이트: 받은 파일이 ZIP이 아니면 아무것도 안 바�
 
 test('ZIP 업데이트 안전장치(교차 검토): 링크 대상은 안 따라감, 데이터 폴더는 그대로, 중간 실패면 옛 버전이라 다시 받기 가능, 받은 버전 알려 줌', { skip: process.platform === 'win32' }, async t => {
   const d = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), 'updz2-')));
-  t.after(() => fs.rmSync(d, { recursive: true, force: true }));
+  t.after(() => fs.rmSync(d, { recursive: true, force: true, maxRetries: 10, retryDelay: 200 }));
   const pc = path.join(d, 'pc'), outside = path.join(d, 'outside'), data = path.join(pc, 'mydata');
   fs.mkdirSync(pc); fs.mkdirSync(outside); fs.mkdirSync(data);
   fs.writeFileSync(path.join(pc, 'package.json'), '{"version":"0.2.0"}');
@@ -135,7 +135,7 @@ test('ZIP 업데이트 안전장치(교차 검토): 링크 대상은 안 따라�
 
 test('ZIP 업데이트: 앱 파일·package.json이 바깥 파일과 하드링크여도 바깥 파일은 안 바뀜(교차 검토)', { skip: process.platform === 'win32' && '하드링크 권한' }, async t => {
   const d = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), 'updz3-')));
-  t.after(() => fs.rmSync(d, { recursive: true, force: true }));
+  t.after(() => fs.rmSync(d, { recursive: true, force: true, maxRetries: 10, retryDelay: 200 }));
   const pc = path.join(d, 'pc'), outside = path.join(d, 'outside'); fs.mkdirSync(pc); fs.mkdirSync(outside);
   fs.writeFileSync(path.join(outside, 'a.txt'), 'OUTSIDE-A'); fs.writeFileSync(path.join(outside, 'p.json'), '{"version":"0.2.0"}');
   fs.linkSync(path.join(outside, 'a.txt'), path.join(pc, 'app.js'));
@@ -168,7 +168,7 @@ test('공개판(house-update 없음)에선 저장소 주소를 절대 안 바꿈
 
 test('검증된 업데이트(세라 11-16): 목록·GitHub·실제 파일의 SHA-256 중 하나라도 다르면 설치 안 함', { skip: process.platform === 'win32' }, async t => {
   const d = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), 'updv-')));
-  t.after(() => fs.rmSync(d, { recursive: true, force: true }));
+  t.after(() => fs.rmSync(d, { recursive: true, force: true, maxRetries: 10, retryDelay: 200 }));
   const pc = path.join(d, 'pc'); fs.mkdirSync(pc);
   fs.writeFileSync(path.join(pc, 'package.json'), '{"version":"0.2.0"}'); fs.writeFileSync(path.join(pc, 'app.js'), '// old');
   const src = path.join(d, 'z', 'hanjip-0.3.0'); fs.mkdirSync(src, { recursive: true });
@@ -192,7 +192,7 @@ test('검증된 업데이트(세라 11-16): 목록·GitHub·실제 파일의 SHA
 
 test('검증된 업데이트: ZIP 안 버전이 목록 버전과 다르면 설치 안 함', { skip: process.platform === 'win32' }, async t => {
   const d = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), 'updv2-')));
-  t.after(() => fs.rmSync(d, { recursive: true, force: true }));
+  t.after(() => fs.rmSync(d, { recursive: true, force: true, maxRetries: 10, retryDelay: 200 }));
   const pc = path.join(d, 'pc'); fs.mkdirSync(pc); fs.writeFileSync(path.join(pc, 'package.json'), '{"version":"0.2.0"}'); fs.writeFileSync(path.join(pc, 'app.js'), '// old');
   const src = path.join(d, 'z', 'h'); fs.mkdirSync(src, { recursive: true });
   fs.writeFileSync(path.join(src, 'package.json'), '{"version":"0.4.0"}'); fs.writeFileSync(path.join(src, 'app.js'), '// other'); fs.writeFileSync(path.join(src, 'pad.bin'), crypto.randomBytes(2000));
@@ -203,7 +203,7 @@ test('검증된 업데이트: ZIP 안 버전이 목록 버전과 다르면 설�
 
 test('Git으로 연결한 공개판: main 끝이 아니라 serayun.com 목록의 커밋(태그 v<버전>과 같아야)까지만', async t => {
   const d = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), 'updg-')));
-  t.after(() => fs.rmSync(d, { recursive: true, force: true }));
+  t.after(() => fs.rmSync(d, { recursive: true, force: true, maxRetries: 10, retryDelay: 200 }));
   const src = path.join(d, 'src'); fs.mkdirSync(src); git(src, 'init', '-q', '-b', 'main');
   fs.writeFileSync(path.join(src, 'package.json'), '{"version":"0.2.0"}'); git(src, 'add', '.'); git(src, 'commit', '-qm', 'v1');
   const bare = path.join(d, 'origin.git'); git(d, 'clone', '-q', '--bare', src, bare);
@@ -242,5 +242,101 @@ test('업데이트 길(1.6): 시험판은 beta를 고른 집에만, 정식판보
   assert.equal((await createUpdater({ root: d, fetchFn, channel: () => 'beta' }).check()).latest, '1.6.1');
   man.beta = '1.9.9';   // 목록에 지문이 없는 시험판 → 정식판
   assert.equal((await createUpdater({ root: d, fetchFn, channel: () => 'beta' }).check()).latest, '1.6.1');
-  fs.rmSync(d, { recursive: true, force: true });
+  fs.rmSync(d, { recursive: true, force: true, maxRetries: 10, retryDelay: 200 });
+});
+
+// 세라 1.14.0 검증 P1: 사용자가 직접 고친 앱 파일은 덮기 전에 데이터 폴더 backup/에 남긴다(README가 "직접 고쳐 쓰라"고 권하니까)
+test('ZIP 업데이트: 바뀔 파일은 덮기 전에 backup/에 먼저 남김 · 같은 파일은 안 남김 · 백업 실패면 아무것도 안 바꿈 · 같은 판 백업은 지킴', { skip: process.platform === 'win32' }, async t => {
+  const d = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), 'updbk-')));
+  t.after(() => fs.rmSync(d, { recursive: true, force: true, maxRetries: 10, retryDelay: 200 }));
+  const pc = path.join(d, 'pc'), data = path.join(d, 'HanjipData');
+  fs.mkdirSync(path.join(pc, 'core'), { recursive: true }); fs.mkdirSync(data);
+  const reset = () => { fs.writeFileSync(path.join(pc, 'package.json'), '{"version":"0.2.0"}'); fs.writeFileSync(path.join(pc, 'app.js'), '// 내가 고친 app.js'); fs.writeFileSync(path.join(pc, 'core', 'same.js'), '// same'); };
+  reset();
+  const src = path.join(d, 'z', 'hanjip-main'); fs.mkdirSync(path.join(src, 'core'), { recursive: true });
+  fs.writeFileSync(path.join(src, 'package.json'), '{"version":"0.3.0"}'); fs.writeFileSync(path.join(src, 'app.js'), '// new'); fs.writeFileSync(path.join(src, 'core', 'same.js'), '// same');
+  fs.writeFileSync(path.join(src, 'pad.bin'), crypto.randomBytes(2000));   // ZIP 최소 크기
+  const zip = path.join(d, 'up.zip'); execFileSync('zip', ['-qr', zip, 'hanjip-main'], { cwd: path.join(d, 'z') });
+  const fetchFn = releaseFetch(() => fs.readFileSync(zip));
+  const r = await createUpdater({ root: pc, keep: data, fetchFn, tmp: d, platform: 'linux' }).apply();
+  assert.equal(r.ok, true); assert.equal(fs.readFileSync(path.join(pc, 'app.js'), 'utf8'), '// new');
+  assert.equal(r.backedUp, 2, 'app.js와 package.json만(같은 파일은 안 남김)');
+  assert.ok(r.backup.startsWith(path.join(data, 'backup') + path.sep));
+  assert.equal(fs.readFileSync(path.join(r.backup, 'app.js'), 'utf8'), '// 내가 고친 app.js');
+  assert.equal(fs.existsSync(path.join(r.backup, 'core', 'same.js')), false);
+  // 백업이 실패하면(디스크 가득 등) 앱 파일은 하나도 안 바뀜
+  reset();
+  const io = { ...fs, copyFileSync: (a, b, f) => { if (b.includes(path.sep + 'backup' + path.sep)) throw Object.assign(new Error('full'), { code: 'ENOSPC' }); return fs.copyFileSync(a, b, f); } };
+  await assert.rejects(() => createUpdater({ root: pc, keep: data, io, fetchFn, tmp: d, platform: 'linux' }).apply(), { code: 'UPDATE_BACKUP' });
+  assert.equal(fs.readFileSync(path.join(pc, 'app.js'), 'utf8'), '// 내가 고친 app.js');
+  assert.equal(JSON.parse(fs.readFileSync(path.join(pc, 'package.json'), 'utf8')).version, '0.2.0');
+  for (let i = 0; i < 4; i++) { reset(); assert.equal((await createUpdater({ root: pc, keep: data, fetchFn, tmp: d, platform: 'linux' }).apply()).ok, true); }
+  // 같은 판(0.2.0)에서 만든 백업은 다시 받는 중일 수 있어 모두 지킨다(교차 검토) — 다른 판의 옛 백업만 2개까지로 정리
+  assert.equal(fs.readdirSync(path.join(data, 'backup')).filter(n => n.startsWith('update-')).length, 5);
+});
+
+// 세라 1.14.0 검증 P1: ZIP 폴더를 GitHub에 잇는 bat(한집_업데이트_연결)이 직접 고친 파일을 지우지 않게 — 같은 순서로 흉내
+test('업데이트 연결 bat: 손으로 고친 파일은 git stash로 먼저 남기고(이름 설정 없는 PC에서도) 그다음 맞춤', async t => {
+  const bat = fs.readFileSync(path.join(__dirname, '..', 'tools/Hanjip-Update-Setup.bat'), 'utf8');
+  const iStash = bat.indexOf('stash push'), iCheckout = bat.indexOf('git checkout --quiet -- .');
+  assert.ok(iStash > 0 && iStash < iCheckout, 'checkout 전에 stash');
+  assert.match(bat, /git -c user\.name=Hanjip -c user\.email=hanjip@localhost stash push/);
+  const d = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), 'updlink-')));
+  t.after(() => fs.rmSync(d, { recursive: true, force: true, maxRetries: 10, retryDelay: 200 }));
+  const src = path.join(d, 'src'); fs.mkdirSync(src); git(src, 'init', '-q', '-b', 'main');
+  fs.writeFileSync(path.join(src, 'app.js'), '// main'); git(src, 'add', '.'); git(src, 'commit', '-qm', 'v1');
+  const pc = path.join(d, 'pc'); fs.mkdirSync(pc); fs.writeFileSync(path.join(pc, 'app.js'), '// 내가 고침');
+  execFileSync('git', ['clone', '-q', '--no-checkout', '--branch', 'main', src, '.hanjip-link-tmp'], { cwd: pc, stdio: 'pipe' });
+  fs.renameSync(path.join(pc, '.hanjip-link-tmp', '.git'), path.join(pc, '.git')); fs.rmdirSync(path.join(pc, '.hanjip-link-tmp'));
+  const env = { ...process.env, GIT_CONFIG_GLOBAL: path.join(d, 'none'), GIT_CONFIG_NOSYSTEM: '1', HOME: d };   // 이름·메일 설정 없는 PC
+  const g = (...a) => execFileSync('git', a, { cwd: pc, stdio: 'pipe', encoding: 'utf8', env }).trim();
+  g('reset', '--quiet', '--mixed', 'HEAD');
+  g('-c', 'user.name=Hanjip', '-c', 'user.email=hanjip@localhost', 'stash', 'push', '--quiet', '-m', 'Hanjip: this folder before linking');
+  g('checkout', '--quiet', '--', '.');
+  assert.equal(fs.readFileSync(path.join(pc, 'app.js'), 'utf8'), '// main');
+  assert.match(g('stash', 'list'), /this folder before linking/);
+  assert.match(g('stash', 'show', '-p'), /내가 고침/);
+});
+
+test('ZIP 업데이트 백업(교차 검토): 파일 조회 오류면 멈추고 안 덮음 · 사용자가 만든 update- 이름은 안 지움 · 시계가 뒤로 가도 이번 백업은 남김', { skip: process.platform === 'win32' }, async t => {
+  const d = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), 'updbk2-')));
+  t.after(() => fs.rmSync(d, { recursive: true, force: true, maxRetries: 10, retryDelay: 200 }));
+  const pc = path.join(d, 'pc'), data = path.join(d, 'HanjipData'), bk = path.join(data, 'backup');
+  fs.mkdirSync(pc); fs.mkdirSync(bk, { recursive: true });
+  const reset = () => { fs.writeFileSync(path.join(pc, 'package.json'), '{"version":"0.2.0"}'); fs.writeFileSync(path.join(pc, 'app.js'), '// 내가 고침'); };
+  reset();
+  const src = path.join(d, 'z', 'hanjip-main'); fs.mkdirSync(src, { recursive: true });
+  fs.writeFileSync(path.join(src, 'package.json'), '{"version":"0.3.0"}'); fs.writeFileSync(path.join(src, 'app.js'), '// new'); fs.writeFileSync(path.join(src, 'pad.bin'), crypto.randomBytes(2000));
+  const zip = path.join(d, 'up.zip'); execFileSync('zip', ['-qr', zip, 'hanjip-main'], { cwd: path.join(d, 'z') });
+  const fetchFn = releaseFetch(() => fs.readFileSync(zip));
+  const io = { ...fs, lstatSync: (p, ...r) => { if (p === path.join(pc, 'app.js')) throw Object.assign(new Error('locked'), { code: 'EPERM' }); return fs.lstatSync(p, ...r); } };
+  await assert.rejects(() => createUpdater({ root: pc, keep: data, io, fetchFn, tmp: d, platform: 'linux' }).apply(), { code: 'UPDATE_BACKUP' });
+  assert.equal(fs.readFileSync(path.join(pc, 'app.js'), 'utf8'), '// 내가 고침');
+  // 사용자가 만든 이름 · 미래 날짜로 보이는 옛 백업 여러 개(시계가 뒤로 간 경우)
+  fs.mkdirSync(path.join(bk, 'update-notes')); fs.writeFileSync(path.join(bk, 'update-list.txt'), 'mine');
+  for (const n of ['update-29990101-000000-from-0.1.0-aaaaaa', 'update-29990102-000000-from-0.1.0-bbbbbb', 'update-29990103-000000-from-0.1.0-cccccc']) fs.mkdirSync(path.join(bk, n));
+  const r = await createUpdater({ root: pc, keep: data, fetchFn, tmp: d, platform: 'linux' }).apply();
+  assert.equal(r.ok, true); assert.ok(fs.existsSync(r.backup), '방금 백업은 남음');
+  assert.ok(fs.existsSync(path.join(bk, 'update-notes')) && fs.existsSync(path.join(bk, 'update-list.txt')), '사용자가 만든 것은 그대로');
+  assert.equal(fs.readdirSync(bk).filter(n => /^update-\d{8}/.test(n)).length, 3, '이번 것 + 다른 것 2개');
+});
+
+test('ZIP 업데이트 백업(교차 검토): 중간 실패로 여러 번 다시 받아도 첫 백업(사용자 수정본)은 안 지워짐', { skip: process.platform === 'win32' }, async t => {
+  const d = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), 'updbk3-')));
+  t.after(() => fs.rmSync(d, { recursive: true, force: true, maxRetries: 10, retryDelay: 200 }));
+  const pc = path.join(d, 'pc'), data = path.join(d, 'HanjipData');
+  fs.mkdirSync(pc); fs.mkdirSync(data);
+  fs.writeFileSync(path.join(pc, 'package.json'), '{"version":"0.2.0"}'); fs.writeFileSync(path.join(pc, 'app.js'), '// 내가 고침'); fs.writeFileSync(path.join(pc, 'b.js'), '// b old');
+  const src = path.join(d, 'z', 'hanjip-main'); fs.mkdirSync(src, { recursive: true });
+  fs.writeFileSync(path.join(src, 'package.json'), '{"version":"0.3.0"}'); fs.writeFileSync(path.join(src, 'app.js'), '// new'); fs.writeFileSync(path.join(src, 'b.js'), '// b new'); fs.writeFileSync(path.join(src, 'pad.bin'), crypto.randomBytes(2000));
+  const zip = path.join(d, 'up.zip'); execFileSync('zip', ['-qr', zip, 'hanjip-main'], { cwd: path.join(d, 'z') });
+  const fetchFn = releaseFetch(() => fs.readFileSync(zip));
+  const io = { ...fs, renameSync: (a, b) => { if (b.endsWith('b.js')) throw Object.assign(new Error('locked'), { code: 'EBUSY' }); return fs.renameSync(a, b); } };
+  for (let i = 0; i < 3; i++) await assert.rejects(() => createUpdater({ root: pc, keep: data, io, fetchFn, tmp: d, platform: 'linux' }).apply(), { code: 'UPDATE_APPLY' });
+  assert.equal(fs.readFileSync(path.join(pc, 'app.js'), 'utf8'), '// new', '앞 파일은 이미 덮임');
+  const r = await createUpdater({ root: pc, keep: data, fetchFn, tmp: d, platform: 'linux' }).apply();
+  assert.equal(r.ok, true);
+  const bk = path.join(data, 'backup');
+  const mine = fs.readdirSync(bk).map(n => path.join(bk, n, 'app.js')).filter(f => fs.existsSync(f)).map(f => fs.readFileSync(f, 'utf8'));
+  assert.ok(mine.includes('// 내가 고침'), '첫 백업이 남아 있음');
 });

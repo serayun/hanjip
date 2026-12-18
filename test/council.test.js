@@ -109,7 +109,7 @@ test('카운슬 P1(교차 검토): 인용된 식구 답·질문 속 @이름은 �
 test('방 글 call: 정해 준 식구만 부르고, 글 안의 다른 @이름·모르는 이름은 안 부름', t => {
   const fs = require('node:fs'), os = require('node:os'), path = require('node:path');
   const { createLocalChannel } = require('../channels/local');
-  const d = fs.mkdtempSync(path.join(os.tmpdir(), 'hj-call-')); t.after(() => fs.rmSync(d, { recursive: true, force: true }));
+  const d = fs.mkdtempSync(path.join(os.tmpdir(), 'hj-call-')); t.after(() => fs.rmSync(d, { recursive: true, force: true, maxRetries: 10, retryDelay: 200 }));
   const calls = [];
   const rooms = createLocalChannel({ dir: path.join(d, 'data'), owner: '방장', workers: () => ['디아', '세라', '지니'], workRoot: path.join(d, 'w'), onCall: (n, id) => calls.push([n, id]) });
   const r = rooms.create({ kind: 'chat', name: '카운슬' });
@@ -226,7 +226,7 @@ test('1.1 혼자 카운슬: 답이 하나만 오면 "독립 검토 아님", 빠�
 test('1.1 방 글 fresh: 대화방 글이어도 대화 세션을 잇지 않는 글로 표시(혼자 카운슬용)', t => {
   const fs = require('node:fs'), os = require('node:os'), path = require('node:path');
   const { createLocalChannel } = require('../channels/local');
-  const d = fs.mkdtempSync(path.join(os.tmpdir(), 'hj-fresh-')); t.after(() => fs.rmSync(d, { recursive: true, force: true }));
+  const d = fs.mkdtempSync(path.join(os.tmpdir(), 'hj-fresh-')); t.after(() => fs.rmSync(d, { recursive: true, force: true, maxRetries: 10, retryDelay: 200 }));
   const rooms = createLocalChannel({ dir: path.join(d, 'data'), owner: '방장', workers: () => ['디아'], workRoot: path.join(d, 'w'), onCall: () => {} });
   const r = rooms.create({ kind: 'chat', name: '방' });
   const a = rooms.say(r.id, '@디아 보통 글'), b = rooms.say(r.id, '@디아 따로', { call: ['디아'], fresh: true });

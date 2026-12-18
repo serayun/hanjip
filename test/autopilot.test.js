@@ -6,7 +6,7 @@ const { createLocalChannel } = require('../channels/local');
 const { createAutopilot } = require('../core/autopilot');
 
 function world(t, { plan, reviewers = ['세라', '디아'], ...opts } = {}) {
-  const d = fs.mkdtempSync(path.join(os.tmpdir(), 'hj-ap-')); t.after(() => fs.rmSync(d, { recursive: true, force: true }));
+  const d = fs.mkdtempSync(path.join(os.tmpdir(), 'hj-ap-')); t.after(() => fs.rmSync(d, { recursive: true, force: true, maxRetries: 10, retryDelay: 200 }));
   const calls = []; let clock = Date.parse('2026-11-16T01:00:00Z'); let stop = false;
   const names = ['디아', '세라', '리나'];
   const rooms = createLocalChannel({ dir: path.join(d, 'data'), owner: '방장', workers: () => names, workRoot: path.join(d, 'w'), onCall: (n, id) => calls.push([n, id]) });
@@ -256,4 +256,23 @@ test('자동 진행: 검토 답에 "⚠ 못 한 단계 N개"가 붙어 있으면
   w.reply('디아', '창 만들었어');
   w.reply('세라', '검토 통과\n⚠ 못 한 단계 1개 · 이 작업을 열면 어느 단계인지 보여요');
   assert.doesNotMatch(w.plan(), /- \[x\] @디아 창 만들기/);
+});
+
+test('자동 진행 1.12.3: "⛔ 한도로 멈춤" 답은 검토 없어도 [x]가 아니라 [!]·꺼짐(교차 검토 P1-1)', t => {
+  const w = world(t, { reviewers: [] });
+  w.ap.set(w.r.id, { on: true, reviewers: [] });
+  w.reply('디아', '⛔ 한도로 멈춤 — 끝까지 못 했어요\n9개 중 4개까지 썼어\n\n(디아 · 바뀐 파일 1 · 작업 #9)');
+  assert.match(w.plan(), /- \[!\] @디아 창 만들기/);
+  assert.equal(w.ap.status(w.r.id).on, false); assert.equal(w.ap.status(w.r.id).paused, 'incomplete');
+  assert.match(w.last().text, /한도에 걸려 끝까지 못 했어요/);
+});
+
+test('자동 진행 1.12.3: 검토자 답이 ⛔로 시작하면 통과가 아님 — [!]·꺼짐, 둘째 줄 인용은 멈추지 않음(교차 검토 P1-1)', t => {
+  const w = world(t, { reviewers: ['세라', '디아'] });
+  w.ap.set(w.r.id, { on: true, reviewers: ['세라', '디아'] });
+  w.reply('디아', '창 만들었어\n지난번엔 "⛔ 한도로 멈춤"이 떴었는데 이번엔 끝까지 했어');
+  assert.match(w.last().text, /^@세라 🤖 자동 진행 · 검토/, '둘째 줄 인용은 정상 보고');
+  w.reply('세라', '⛔ 한도로 멈춤 — 끝까지 못 했어요\n검토 통과. 다만 두 번째 항목은');
+  assert.match(w.plan(), /- \[!\] @디아 창 만들기/);
+  assert.equal(w.ap.status(w.r.id).paused, 'incomplete');
 });

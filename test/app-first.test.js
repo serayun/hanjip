@@ -42,11 +42,11 @@ test('appFirst: 접수되면 잠그고, CLI 답이 실제로 올라간 뒤에만
 test('appFirst: 접수 안 되거나(상한·거절) 답 없이 끝나면 앱 답장 길을 돌려줌', () => {
   const t = fakeTimer(); let af;
   af = createAppFirst({ minutes: () => 3, answered: () => false, setTimer: t.setTimer });
-  af.hold('디아', 20, () => af.settle('디아', 20, false)); t.q.shift().fn();
+  af.hold('디아', 20, () => af.settle('디아', 20, false)); t.q.pop().fn();
   assert.strictEqual(af.status('디아', 20), 'open'); assert.strictEqual(af.locked('디아', 20), false);
-  af.hold('디아', 21, () => {}); t.q.shift().fn();
+  af.hold('디아', 21, () => {}); t.q.pop().fn();
   assert.strictEqual(af.status('디아', 21), 'open', 'proceed가 접수 결과를 안 알리면 막지 않음');
-  af.hold('디아', 22, () => af.settle('디아', 22, true)); t.q.shift().fn();
+  af.hold('디아', 22, () => af.settle('디아', 22, true)); t.q.pop().fn();
   af.ended('디아', 22, false);
   assert.strictEqual(af.status('디아', 22), 'open'); assert.strictEqual(af.locked('디아', 22), false);
 });
@@ -58,6 +58,38 @@ test('appFirst: 30분을 넘지 않음, 확인·깨우기 실패해도 멈추지
   assert.strictEqual(t.q[0].ms, MAX_MIN * 60e3);
   t.q[0].fn();
   assert.strictEqual(woke, 1); assert.strictEqual(af.status('디아', 14), 'open');
+});
+
+test('appFirst: 다시 시작해도 기다리던 부름을 남은 시간만큼 이어서 기다림, 접수된 뒤에만 목록에서 뺌(· 교차 검토)', async () => {
+  let saved = []; const store = { read: () => saved, write: l => { saved = l; } };
+  let clock = 1_000_000;
+  const t1 = fakeTimer();
+  const a = createAppFirst({ minutes: () => 5, answered: () => false, setTimer: t1.setTimer, store, now: () => clock });
+  a.hold('지니', 4278, () => {});
+  assert.deepStrictEqual(saved, [{ name: '지니', id: 4278, due: clock + 5 * 60e3, since: clock }]);
+  // 4분 뒤 한집이 다시 시작 → 타이머 사라짐. 새 한집이 이어서 1분만 기다림
+  clock += 4 * 60e3;
+  const t2 = fakeTimer(); let woke = [];
+  const b = createAppFirst({ minutes: () => 5, answered: () => false, setTimer: t2.setTimer, store, now: () => clock });
+  assert.strictEqual(b.resume((n, id) => () => { woke.push(n + id); b.settle(n, id, true); }), 1);
+  assert.strictEqual(t2.q.length, 1); assert.strictEqual(t2.q[0].ms, 60e3);
+  t2.q[0].fn();
+  assert.deepStrictEqual(woke, ['지니4278']); assert.deepStrictEqual(saved, [], '접수된 뒤에만 목록에서 뺌');
+  // 접수가 안 되면(원글을 아직 못 읽음 등) 기록을 남기고 1분 뒤 다시(교차 검토), 비동기 proceed도
+  const t3 = fakeTimer(); let tries = 0;
+  const e = createAppFirst({ minutes: () => 5, answered: () => false, setTimer: t3.setTimer, store, now: () => clock });
+  e.hold('리나', 50, async () => { tries++; if (tries === 2) e.settle('리나', 50, true); else e.settle('리나', 50, false); });
+  t3.q.shift().fn(); await new Promise(r => setImmediate(r));
+  assert.strictEqual(saved.length, 1, '접수 안 됨 → 기록 남김'); assert.strictEqual(t3.q.length, 1); assert.strictEqual(t3.q[0].ms, 60e3);
+  t3.q.shift().fn(); await new Promise(r => setImmediate(r));
+  assert.strictEqual(tries, 2); assert.deepStrictEqual(saved, [], '두 번째에 접수 → 지움');
+  // 30분 넘게 지난 것·앱 몸 먼저가 꺼진 식구는 버림
+  saved = [{ name: '리나', id: 1, due: clock - 31 * 60e3 }, { name: '세라', id: 2, due: clock + 1000 }];
+  const c = createAppFirst({ minutes: n => (n === '세라' ? 0 : 5), answered: () => false, setTimer: fakeTimer().setTimer, store, now: () => clock });
+  assert.strictEqual(c.resume(() => () => {}), 0); assert.deepStrictEqual(saved, []);
+  // 망가진 파일이어도 멈추지 않음
+  const d = createAppFirst({ minutes: () => 5, answered: () => false, setTimer: fakeTimer().setTimer, store: { read: () => { throw new Error('bad'); }, write: () => { throw new Error('ro'); } } });
+  assert.strictEqual(d.resume(() => () => {}), 0); assert.strictEqual(d.hold('지니', 9, () => {}), true);
 });
 
 test('기억장: 없으면 빈 글(대신일 땐 확정 금지 안내는 늘), 일기는 싣지 않음', () => {
@@ -74,7 +106,7 @@ test('기억장: 없으면 빈 글(대신일 땐 확정 금지 안내는 늘), �
     assert.doesNotMatch(b, /돌고래/, '일기는 자동으로 안 실음');
     assert.doesNotMatch(b, /CLI 대신/);
     assert.match(memoryBlock({ workRoot: root, name: '디아', fallback: true }), /새 결정은 네가 확정하지 말고/);
-  } finally { fs.rmSync(root, { recursive: true, force: true }); }
+  } finally { fs.rmSync(root, { recursive: true, force: true, maxRetries: 10, retryDelay: 200 }); }
 });
 
 test('기억장: 이름에 경로 문자가 있으면 안 읽음', () => {
@@ -92,7 +124,7 @@ test('다른 몸이 한 일: 기억장이 있을 때만 한 줄, 제어 문자 �
     assert.strictEqual(noteOtherBody({ workRoot: root, name: '세라', line: '가족방 #5\n방장의 부름', now: new Date(2026, 10, 30, 10, 20) }), true);
     const s = fs.readFileSync(path.join(dir, 'MEMORY.md'), 'utf8');
     assert.match(s, /- 2026-11-30 10:20 · CLI 몸 · 가족방 #5 방장의 부름\n$/);
-  } finally { fs.rmSync(root, { recursive: true, force: true }); }
+  } finally { fs.rmSync(root, { recursive: true, force: true, maxRetries: 10, retryDelay: 200 }); }
 });
 
 test('넘김 글: 대신 답할 땐 브랜치까지만 + [넘김] 양식을 알려 주고, 답 끝의 넘김 글만 한 줄로 뽑음', () => {
@@ -125,7 +157,7 @@ test('다른 몸이 한 일: 최근 15줄만 기억장에, 넘친 줄은 지우�
     assert.strictEqual(arch.length, 5); assert.match(arch[0], /· 일 0$/); assert.match(arch[4], /· 일 4$/);
     assert.strictEqual(noteOtherBody({ workRoot: root, name: '디아', line: 'ㄴ'.repeat(2000) }), true);
     assert.ok(fs.readFileSync(file, 'utf8').split('\n').filter(Boolean).at(-1).length < 740, '한 줄은 700자까지');
-  } finally { fs.rmSync(root, { recursive: true, force: true }); }
+  } finally { fs.rmSync(root, { recursive: true, force: true, maxRetries: 10, retryDelay: 200 }); }
 });
 
 test('다른 몸이 한 일: 같은 모양으로 사람이 쓴 줄도 사라지지 않고, 옮겨 적지 못하면 기억장을 그대로 둠', () => {
@@ -143,7 +175,7 @@ test('다른 몸이 한 일: 같은 모양으로 사람이 쓴 줄도 사라지�
     fs.writeFileSync(file2, '## 다른 몸이 한 일\n');
     for (let i = 0; i < 18; i++) assert.strictEqual(noteOtherBody({ workRoot: root, name: '디아', line: `일 ${i}`, now: new Date(2026, 11, 1, 12, i) }), true);
     assert.strictEqual(fs.readFileSync(file2, 'utf8').split('\n').filter(l => / · CLI 몸 · /.test(l)).length, 18);
-  } finally { fs.rmSync(root, { recursive: true, force: true }); }
+  } finally { fs.rmSync(root, { recursive: true, force: true, maxRetries: 10, retryDelay: 200 }); }
 });
 
 test('다른 몸이 한 일: 기억장은 임시 파일에 쓴 뒤 한 번에 교체 — 쓰기·교체가 실패해도 원본은 그대로', () => {
@@ -171,10 +203,10 @@ test('다른 몸이 한 일: 기억장은 임시 파일에 쓴 뒤 한 번에 �
     noteOtherBody({ workRoot: root, name: '디아', line: '일 17', now: new Date(2026, 11, 1, 13, 17) });
     s = fs.readFileSync(file, 'utf8');
     assert.ok(s.startsWith(head)); assert.strictEqual(s.slice(head.length).split('\n').filter(Boolean).length, 15);
-  } finally { fs.rmSync(root, { recursive: true, force: true }); }
+  } finally { fs.rmSync(root, { recursive: true, force: true, maxRetries: 10, retryDelay: 200 }); }
 });
 
-test('설정: appFirst는 CLI 식구만 0~30, 앱으로만과 같이 못 씀', () => {
+test('설정: appFirst는 CLI 식구만 0~30(12-05부터 Antigravity도), 앱으로만과 같이 못 씀', () => {
   const { validateConfig } = require('../settings');
   const base = { owner: '방장', workRoot: path.resolve('/w'), workers: {} };
   const w = x => ({ ...base, workers: { 디아: { kind: 'claude-code', exe: '', ...x } } });
@@ -182,7 +214,8 @@ test('설정: appFirst는 CLI 식구만 0~30, 앱으로만과 같이 못 씀', (
   assert.doesNotThrow(() => validateConfig(w({ appFirst: 0, appOnly: true })));
   for (const bad of [{ appFirst: 31 }, { appFirst: -1 }, { appFirst: 1.5 }, { appFirst: '3' }, { appFirst: 3, appOnly: true }])
     assert.throws(() => validateConfig(w(bad)), e => e.code === 'CONFIG_FAMILYCHAT');
-  assert.throws(() => validateConfig({ ...base, workers: { 지니: { kind: 'agy', appFirst: 3 } } }), e => e.code === 'CONFIG_FAMILYCHAT');
+  assert.doesNotThrow(() => validateConfig({ ...base, workers: { 지니: { kind: 'agy', exe: '', appFirst: 3 } } }), 'Antigravity도 앱 몸 먼저(약관 11-30 개정 · )');
+  assert.throws(() => validateConfig({ ...base, workers: { 일꾼: { kind: 'api', appFirst: 3 } } }), e => e.code === 'CONFIG_FAMILYCHAT');
 });
 
 test('가족방 도구: CLI 몸이 맡은 부름엔 앱 몸이 같은 글에 또 답하지 못함(한집 안 창구는 됨)', async () => {

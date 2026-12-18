@@ -8,7 +8,7 @@ const { createCliWorker, KINDS } = require('../core/workers/cli-agent');
 const { createGitEvidence } = require('../core/workers/git-evidence');
 const { validateConfig } = require('../settings');
 
-function tmp(t) { const d = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), 'hj-fold-'))); t.after(() => fs.rmSync(d, { recursive: true, force: true })); return d; }
+function tmp(t) { const d = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), 'hj-fold-'))); t.after(() => fs.rmSync(d, { recursive: true, force: true, maxRetries: 10, retryDelay: 200 })); return d; }
 
 test('검사: 루트·홈·시스템·..·없는 폴더·금지 안쪽은 거절, 금지 품은 상위는 경고, 링크는 실제 경로로', t => {
   const d = tmp(t);

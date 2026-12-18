@@ -6,7 +6,7 @@ const fs = require('node:fs'), os = require('node:os'), path = require('node:pat
 const { check, first, main } = require('../pc/doctor.cjs');
 
 function home(t, cfg) {
-  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'hanjip-doctor-')); t.after(() => fs.rmSync(dir, { recursive: true, force: true }));
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'hanjip-doctor-')); t.after(() => fs.rmSync(dir, { recursive: true, force: true, maxRetries: 10, retryDelay: 200 }));
   if (cfg) fs.writeFileSync(path.join(dir, 'hanjip.json'), JSON.stringify(cfg));
   return { env: { HANJIP_LOCAL: dir }, dir };
 }
@@ -78,7 +78,7 @@ test('main: JSON 한 덩어리, 안 됐으면 종료 값 1', async t => {
 // 1.0(교차 검토 P1): 윈도 끄기는 "같은 한집"으로 확인된 프로세스만 — 재사용된 옛 pid, 그 자리를 쓰는 다른 프로그램, app.js를 인자로 받은 편집기는 건드리지 않는다
 test('윈도 stop: node + 정확히 이 폴더의 app.js, 그리고 자리 주인이거나 시작 시각이 맞을 때만 끝냄', t => {
   const { main: proc, isHanjipCommand } = require('../pc/process.cjs');
-  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'hanjip-stop-')); t.after(() => fs.rmSync(dir, { recursive: true, force: true }));
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'hanjip-stop-')); t.after(() => fs.rmSync(dir, { recursive: true, force: true, maxRetries: 10, retryDelay: 200 }));
   const root = 'C:\\Hanjip', OK = '"C:\\Program Files\\nodejs\\node.exe" C:\\Hanjip\\app.js', T0 = Date.parse('2026-11-21T10:00:00.000Z');
   // 명령줄 모양
   for (const [line, want] of [[OK, true], ['node.exe "c:\\hanjip\\APP.JS"', true], ['code.exe C:\\Hanjip\\app.js', false], ['"C:\\Program Files\\Editor\\editor.exe" "C:\\Hanjip\\app.js"', false],
@@ -136,7 +136,7 @@ test('윈도 stop: node + 정확히 이 폴더의 app.js, 그리고 자리 주�
 test('윈도 stop(진짜 윈도에서만): 이 폴더의 app.js가 아닌 살아 있는 프로세스는 pid 파일에 있어도 살아남고, 진짜 것은 끝남', { skip: process.platform !== 'win32' }, async t => {
   const { main: proc } = require('../pc/process.cjs');
   const { spawn } = require('node:child_process');
-  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'hanjip-stopw-')); t.after(() => fs.rmSync(dir, { recursive: true, force: true }));
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'hanjip-stopw-')); t.after(() => fs.rmSync(dir, { recursive: true, force: true, maxRetries: 10, retryDelay: 200 }));
   const root = path.join(dir, 'Hanjip'); fs.mkdirSync(root); fs.writeFileSync(path.join(root, 'app.js'), 'setInterval(() => {}, 1000);\n');
   const alive = pid => { try { process.kill(pid, 0); return true; } catch { return false; } };
   const other = spawn(process.execPath, ['-e', 'setInterval(() => {}, 1000)'], { stdio: 'ignore' }); t.after(() => { try { other.kill(); } catch { /* 이미 꺼짐 */ } });
@@ -169,7 +169,7 @@ test('윈도 stop(진짜 윈도에서만): 이 폴더의 app.js가 아닌 살아
 
 test('맥·리눅스 stop: 인자 경계를 OS에서 확인 — /proc의 argv가 정확히 [node, 이 폴더 app.js]일 때만, 없으면 comm=node + args로', t => {
   const { main: proc } = require('../pc/process.cjs');
-  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'hanjip-stopx-')); t.after(() => fs.rmSync(dir, { recursive: true, force: true }));
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'hanjip-stopx-')); t.after(() => fs.rmSync(dir, { recursive: true, force: true, maxRetries: 10, retryDelay: 200 }));
   const root = '/home/a/Hanjip', app = '/home/a/Hanjip/app.js';
   const killed = []; const realKill = process.kill; process.kill = (pid, sig) => { if (sig === 'SIGTERM') { killed.push(pid); return true; } return realKill.call(process, pid, sig); }; t.after(() => { process.kill = realKill; });
   const go = (o) => { fs.writeFileSync(path.join(dir, 'hanjip.pid'), '4242'); killed.length = 0; proc(['stop'], { env: { HANJIP_LOCAL: dir }, out: () => {}, root, posix: true, ...o }); return [...killed]; };

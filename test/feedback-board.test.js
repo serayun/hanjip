@@ -22,7 +22,7 @@ function setup() {
 test('폴더가 없으면 준비 안 됨', () => {
   const work = fs.mkdtempSync(path.join(os.tmpdir(), 'hj-fb-'));
   try { assert.deepStrictEqual(createFeedback({ workRoot: work }).list(), { ready: false, videos: [] }); }
-  finally { fs.rmSync(work, { recursive: true, force: true }); }
+  finally { fs.rmSync(work, { recursive: true, force: true, maxRetries: 10, retryDelay: 200 }); }
 });
 
 test('mp4만 목록에, 밖으로 못 나감', () => {
@@ -36,7 +36,7 @@ test('mp4만 목록에, 밖으로 못 나감', () => {
     assert.match(tk, /^[0-9a-f]{48}$/);
     assert.strictEqual(fs.readFileSync(fb.stream(tk).file, 'utf8'), 'fake');
     assert.strictEqual(fb.stream('nope'), null);
-  } finally { fs.rmSync(work, { recursive: true, force: true }); }
+  } finally { fs.rmSync(work, { recursive: true, force: true, maxRetries: 10, retryDelay: 200 }); }
 });
 
 test('저장·다시 읽기·그림 유지', () => {
@@ -55,7 +55,7 @@ test('저장·다시 읽기·그림 유지', () => {
     fb.save(rel, [{ t: 12.34, text: '입', keep: 'note-02-00123.png', drawn: true }], '', 1);
     assert.ok(fs.readFileSync(path.join(dir, 'note-01-00123.png')).equals(PNG));
     assert.strictEqual(fs.existsSync(path.join(dir, 'note-02-00123.png')), false);
-  } finally { fs.rmSync(work, { recursive: true, force: true }); }
+  } finally { fs.rmSync(work, { recursive: true, force: true, maxRetries: 10, retryDelay: 200 }); }
 });
 
 test('잘못된 내용은 저장 안 함', () => {
@@ -67,7 +67,7 @@ test('잘못된 내용은 저장 안 함', () => {
       [{ t: 1, keep: '../x.png' }], [{ t: 1, keep: 'note-01-00001.png' }], Array(61).fill({ t: 1 }), [{ t: 1, text: 'x'.repeat(2001) }]])
       assert.throws(() => fb.save(rel, notes, '', 0), e => /^FEEDBACK_/.test(e.code), JSON.stringify(notes).slice(0, 60));
     assert.throws(() => fb.image(rel, '../../outside.mp4'), e => e.code === 'FEEDBACK_BAD_IMAGE');
-  } finally { fs.rmSync(work, { recursive: true, force: true }); }
+  } finally { fs.rmSync(work, { recursive: true, force: true, maxRetries: 10, retryDelay: 200 }); }
 });
 
 test('저장 중 실패해도 예전 피드백이 그대로(교차 검토)', () => {
@@ -82,7 +82,7 @@ test('저장 중 실패해도 예전 피드백이 그대로(교차 검토)', () 
     assert.match(fs.readFileSync(path.join(dir, 'feedback.md'), 'utf8'), /처음/);
     assert.ok(fs.existsSync(path.join(dir, 'note-01-00010.png')));
     assert.deepStrictEqual(fs.readdirSync(path.dirname(dir)).filter(x => /\.feedback\.(new|old)-/.test(x)), [], '임시 폴더 남기지 않음');
-  } finally { fs.rmSync(work, { recursive: true, force: true }); }
+  } finally { fs.rmSync(work, { recursive: true, force: true, maxRetries: 10, retryDelay: 200 }); }
 });
 
 test('피드백 폴더가 링크면 읽지도 쓰지도 않음(교차 검토)', { skip: process.platform === 'win32' }, () => {
@@ -94,7 +94,7 @@ test('피드백 폴더가 링크면 읽지도 쓰지도 않음(교차 검토)', 
     assert.throws(() => fb.load('nowfold/ep1/v1.mp4'), e => e.code === 'FEEDBACK_BAD_FOLDER');
     assert.throws(() => fb.save('nowfold/ep1/v1.mp4', [], '', 0), e => e.code === 'FEEDBACK_BAD_FOLDER');
     assert.deepStrictEqual(fs.readdirSync(out), ['feedback.json']);
-  } finally { fs.rmSync(work, { recursive: true, force: true }); }
+  } finally { fs.rmSync(work, { recursive: true, force: true, maxRetries: 10, retryDelay: 200 }); }
 });
 
 test('늦은 장면을 먼저 적고 이른 장면을 더한 뒤 두 번 저장해도, 돌려준 이름으로 그대로(교차 검토)', () => {
@@ -106,7 +106,7 @@ test('늦은 장면을 먼저 적고 이른 장면을 더한 뒤 두 번 저장�
     const r2 = fb.save(rel, r1.notes.map(n => ({ t: n.t, text: n.text, keep: n.image })), '', 1);
     assert.deepStrictEqual(r2.notes.map(n => n.image), ['note-01-00020.png', 'note-02-00090.png']);
     assert.ok(!('from' in fb.load(rel).notes[0]), '파일엔 화면용 번호를 안 남김');
-  } finally { fs.rmSync(work, { recursive: true, force: true }); }
+  } finally { fs.rmSync(work, { recursive: true, force: true, maxRetries: 10, retryDelay: 200 }); }
 });
 
 test('바꿔 끼우던 중 끊겼으면 다음에 열 때 되살림(교차 검토)', () => {
@@ -119,7 +119,7 @@ test('바꿔 끼우던 중 끊겼으면 다음에 열 때 되살림(교차 검�
     fs.mkdirSync(path.join(dir, 'v1.mp4.feedback.new-1-1'));
     assert.strictEqual(fb.load(rel).notes[0].text, '처음');
     assert.deepStrictEqual(fs.readdirSync(dir).sort(), ['v1.mp4', 'v1.mp4.feedback']);
-  } finally { fs.rmSync(work, { recursive: true, force: true }); }
+  } finally { fs.rmSync(work, { recursive: true, force: true, maxRetries: 10, retryDelay: 200 }); }
 });
 
 test('두 창이 겹쳐 저장하면 나중 것은 덮어쓰지 않고 사본으로(교차 검토)', () => {
@@ -138,7 +138,7 @@ test('두 창이 겹쳐 저장하면 나중 것은 덮어쓰지 않고 사본으
     assert.strictEqual(fb.load(rel).notes[0].text, '창 A', '현재본은 그대로');
     assert.strictEqual(fb.save(rel, [{ t: 3, text: '창 A 다시', png: DATA }], '', 1).rev, 2);
     assert.ok(fs.existsSync(path.join(dir, c.copy)), '사본은 복구 정리에서 지우지 않음');
-  } finally { fs.rmSync(work, { recursive: true, force: true }); }
+  } finally { fs.rmSync(work, { recursive: true, force: true, maxRetries: 10, retryDelay: 200 }); }
 });
 
 test('겹침 사본은 그 창이 가진 그림 데이터로(이전 판 그림 + 새 그림 섞인 초안), rev 없으면 저장 거부(교차 검토)', () => {
@@ -164,7 +164,7 @@ test('겹침 사본은 그 창이 가진 그림 데이터로(이전 판 그림 +
     assert.deepStrictEqual(cur.notes.map(n => n.text), ['A 새 장면', '원래']);
     assert.ok(fb.image(rel, 'note-01-00010.png', 2).equals(P(9)));
     assert.ok(fb.image(rel, 'note-02-00050.png', 2).equals(P(1)));
-  } finally { fs.rmSync(work, { recursive: true, force: true }); }
+  } finally { fs.rmSync(work, { recursive: true, force: true, maxRetries: 10, retryDelay: 200 }); }
 });
 
 test('그림은 화면이 읽은 판과 같을 때만(읽는 사이 저장되면 겹침, 교차 검토)', () => {
@@ -176,5 +176,5 @@ test('그림은 화면이 읽은 판과 같을 때만(읽는 사이 저장되면
     fb.save(rel, [{ t: 1, text: '판2', png: DATA }, { t: 5, text: '판1', keep: 'note-01-00050.png' }], '', 1);
     assert.throws(() => fb.image(rel, 'note-01-00050.png', 1), e => e.code === 'FEEDBACK_CONFLICT');
     assert.throws(() => fb.image(rel, 'note-01-00050.png'), e => e.code === 'FEEDBACK_CONFLICT');
-  } finally { fs.rmSync(work, { recursive: true, force: true }); }
+  } finally { fs.rmSync(work, { recursive: true, force: true, maxRetries: 10, retryDelay: 200 }); }
 });

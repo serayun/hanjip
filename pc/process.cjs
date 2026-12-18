@@ -135,7 +135,40 @@ function main(argv = process.argv.slice(2), { env = process.env, out = console.l
   // window-now(Hanjip-Window.bat): 사람이 창을 열라고 한 것이니 **항상 연다**(1.1.2). 예전엔 1.5초 동안 "이미 붙은 창"을 찾았는데,
   // 다른 탭·폰·AI의 브라우저가 한집 화면을 열어 두고 있으면 그걸 창으로 착각해 아무것도 안 열었음(19:22).
   if (argv[0] === 'window-now') return openWindow({ env, out, root, run, spawn, waitMs: 0, posix, ...bootWindow });
-  out('사용: boot · stop · window · window-now · autostart-on · autostart-off · shortcut-on · shortcut-off'); return 2;
+  // url(12-17 전용 창): 창을 띄우지 않고, 한집이 뜰 때까지 기다렸다가 입장권 주소 한 줄만 낸다. 전용 창 껍데기(desktop/)가 읽어 자기 창을 그리로 옮긴다.
+  // 주소는 내 계정만 읽는 입장권 파일에서 — 이 명령의 출력은 껍데기만 받는다(로그에 남기지 않음).
+  // url-proven(1.14.0): 전용 창이 부르는 이름. 이 이름이 없는 옛 판(확인 없이 주소를 내던 #148~#153 판 포함)은 '사용:'만 내고 2로 끝나 → 창이 입장권을 못 받는다(세라 1.14.0 검증 P1).
+  if (argv[0] === 'url' || argv[0] === 'url-proven') return printUrl({ env, out, root, up: bootWindow.up });
+  out('사용: boot · stop · window · window-now · url · autostart-on · autostart-off · shortcut-on · shortcut-off'); return 2;
+}
+
+async function printUrl({ env = process.env, out = console.log, root = ROOT, up = isHanjip, waitMs = 20000 } = {}) {
+  const local = localDir(root, { env });
+  let port = 8740;
+  try { port = Number(JSON.parse(fs.readFileSync(path.join(local, 'hanjip.json'), 'utf8')).port) || 8740; } catch { /* 기본값 */ }
+  const end = Date.now() + waitMs;
+  for (;;) {
+    // 아무 HTTP 응답이 아니라 "입장권을 아는 한집"이 답할 때만 주소를 낸다(교차 검토 P1 — 같은 포트에 다른 프로그램이 있으면 입장권을 안 넘김)
+    if (await up(port, local)) { out(openUrl(local, port)); return 0; }
+    if (Date.now() >= end) { out('한집이 아직 안 켜졌어요.'); return 1; }
+    await new Promise(r => setTimeout(r, 400));
+  }
+}
+// 진짜 한집인가: 새 임의값 n을 보내고, 한집이 입장권으로 만든 HMAC이 내가 입장권 파일로 만든 것과 같을 때만 true(core/gate.js prove)
+function isHanjip(port, local, { get = require('node:http').get, io = fs } = {}) {
+  const crypto = require('node:crypto');
+  let t = ''; try { t = String(io.readFileSync(path.join(local, 'data', 'open-ticket'), 'utf8')).trim(); } catch { return Promise.resolve(false); }
+  if (!/^[0-9a-f]{48}$/.test(t)) return Promise.resolve(false);
+  const n = crypto.randomBytes(16).toString('hex');
+  const want = crypto.createHmac('sha256', t).update('hanjip-proof:' + n).digest('hex');
+  return new Promise(resolve => {
+    const req = get({ host: '127.0.0.1', port, path: '/api/hanjip-proof?n=' + n, headers: { host: `127.0.0.1:${port}` }, timeout: 1500 }, res => {
+      let body = ''; res.setEncoding('utf8');
+      res.on('data', c => { if (body.length < 4096) body += c; });
+      res.on('end', () => { try { const j = JSON.parse(body); resolve(res.statusCode === 200 && typeof j.proof === 'string' && j.proof.length === 64 && crypto.timingSafeEqual(Buffer.from(j.proof), Buffer.from(want))); } catch { resolve(false); } });
+    });
+    req.on('error', () => resolve(false)); req.on('timeout', () => { req.destroy(); resolve(false); });
+  });
 }
 
 // 한집 창 열기: 이미 열린 창이 있으면(옛 창은 열쇠가 바뀌면 스스로 새로고침해 붙음) 새 창을 안 연다. 몇 초 기다려 본다.
@@ -166,7 +199,7 @@ function isHanjipCommand(line, root, { posix = false } = {}) {
   return /(^|\\)node(\.exe)?$/.test(norm(argv[0])) && norm(argv[1]) === norm(path.win32.join(root, 'app.js'));
 }
 
-async function openWindow({ env = process.env, out = console.log, root = ROOT, run = execFileSync, spawn = require('node:child_process').spawn, waitMs = 7000, get = seen, exists = fs.existsSync, posix = false } = {}) {
+async function openWindow({ env = process.env, out = console.log, root = ROOT, run = execFileSync, spawn = require('node:child_process').spawn, waitMs = 7000, get = seen, exists = fs.existsSync, posix = false, up = isHanjip, upWaitMs = 20000 } = {}) {
   const local = localDir(root, { env });
   let port = 8740;
   try { port = Number(JSON.parse(fs.readFileSync(path.join(local, 'hanjip.json'), 'utf8')).port) || 8740; } catch { /* 기본값 */ }
@@ -174,6 +207,14 @@ async function openWindow({ env = process.env, out = console.log, root = ROOT, r
   while (Date.now() < end) {
     if (await get(port)) { out('이미 열린 한집 창이 새 한집에 붙었어요.'); return 0; }
     await new Promise(r => setTimeout(r, 700));
+  }
+  // 입장권은 "입장권을 아는 한집"이 답할 때만 싣는다(세라 1.14.0 검증 P1): 시작 BAT·창 BAT·부팅 창이 모두 이 길을 지난다.
+  // 안 켜졌거나, 같은 포트에 다른 프로그램이 있거나, 확인을 모르는 옛 판이면 아무 창도 안 연다(입장권 0회).
+  const upEnd = Date.now() + upWaitMs;
+  for (;;) {
+    if (await up(port, local)) break;
+    if (Date.now() >= upEnd) { out('한집이 아직 안 켜졌어요. 잠시 뒤 다시 열어 주세요.'); return 1; }
+    await new Promise(r => setTimeout(r, 400));
   }
   // 0.29: 일회용 입장권을 주소에 붙여 연다(입장권은 내 계정만 읽는 파일에 있음). 주소는 숫자·영문뿐이라 그대로 넘겨도 안전.
   const url = openUrl(local, port);
@@ -202,4 +243,4 @@ function seen(port) {
 
 // 맥·리눅스(실험판)에서 직접 부를 때만 posix 길(끝내기 신호·open/xdg-open)을 쓴다
 if (require.main === module) Promise.resolve(main(undefined, { posix: process.platform !== 'win32' })).then(code => { process.exitCode = code; });
-module.exports = { main, openWindow, seen, isHanjipCommand, splitWinArgs };
+module.exports = { main, openWindow, printUrl, isHanjip, seen, isHanjipCommand, splitWinArgs };

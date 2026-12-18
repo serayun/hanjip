@@ -7,7 +7,7 @@ const { createTools } = require('../hall/tools');
 
 const ALL = [{ id: 'o', name: '방장', role: 'owner' }, { id: 'd', name: '디아', role: 'bot' }, { id: 's', name: '세라', role: 'bot' }];
 const [yun, dia, sera] = ALL;
-const tmp = t => { const d = fs.mkdtempSync(path.join(os.tmpdir(), 'hj-arch-')); t.after(() => fs.rmSync(d, { recursive: true, force: true })); return d; };
+const tmp = t => { const d = fs.mkdtempSync(path.join(os.tmpdir(), 'hj-arch-')); t.after(() => fs.rmSync(d, { recursive: true, force: true, maxRetries: 10, retryDelay: 200 })); return d; };
 const lines = f => fs.readFileSync(f, 'utf8').split('\n').filter(Boolean).map(l => JSON.parse(l));
 const archived = d => { const dir = path.join(d, 'archive'); return fs.existsSync(dir) ? fs.readdirSync(dir).flatMap(f => lines(path.join(dir, f))) : []; };
 

@@ -13,14 +13,14 @@ const K = c => c.repeat(64);
 const MEMBERS = [{ id: 'o', name: '방장', role: 'owner', key: K('a') }, { id: 'd', name: '디아', role: 'bot', key: K('b') },
   { id: 's', name: '세라', role: 'bot', key: K('c') }, { id: 'g', name: '손님', role: 'guest', key: K('d') }, { id: 'x', name: '쉼', role: 'bot', key: K('e'), disabled: true }];
 
-async function setup(t, { perMinute = 90, phone = null } = {}) {
-  const d = fs.mkdtempSync(path.join(os.tmpdir(), 'hj-door-')); t.after(() => fs.rmSync(d, { recursive: true, force: true }));
+async function setup(t, { perMinute = 90, phone = null, phoneDays } = {}) {
+  const d = fs.mkdtempSync(path.join(os.tmpdir(), 'hj-door-')); t.after(() => fs.rmSync(d, { recursive: true, force: true, maxRetries: 10, retryDelay: 200 }));
   fs.writeFileSync(path.join(d, 'members.json'), JSON.stringify({ members: MEMBERS }));
   const store = createStore(path.join(d, 'data'));
   const members = () => MEMBERS.filter(m => m.role !== 'guest').map(({ key, ...m }) => m);
   const tools = createTools(store, members);
   const ui = path.join(d, 'm.html'); fs.writeFileSync(ui, '<p>폰</p>');
-  const door = createDoor({ hallDir: d, store, tools, perMinute, phone, uiFile: ui });
+  const door = createDoor({ hallDir: d, store, tools, perMinute, phone, uiFile: ui, ...(phoneDays ? { phoneDays } : {}) });
   await new Promise(r => door.server.listen(0, '127.0.0.1', r)); t.after(() => door.server.close());
   const base = `http://127.0.0.1:${door.server.address().port}`;
   return { d, store, door, base };
@@ -122,7 +122,7 @@ test('한집 전체: 문 켜면 화면 전체방이 한집 안 가족방에 붙�
   fs.writeFileSync(path.join(local, 'hanjip.json'), JSON.stringify({ windowGate: false, owner: '방장', workRoot: path.join(d, 'w'), port: 0, door: { enabled: true, port },
     seratalk: { url: `http://127.0.0.1:${port}`, local: hall }, workers: { 디아: { kind: 'claude-code', exe: path.join(__dirname, 'fake-claude.js') } } }));
   const app = startHanjip({ local, listen: false, log: () => {} });
-  t.after(() => { app.stop(); fs.rmSync(d, { recursive: true, force: true }); });
+  t.after(() => { app.stop(); fs.rmSync(d, { recursive: true, force: true, maxRetries: 10, retryDelay: 200 }); });
   await new Promise(r => app.door.server.listen(port, '127.0.0.1', r));
   // 클라우드 세라가 문으로 글을 씀
   const r = await (await mcp(`http://127.0.0.1:${port}`, K('c'), { jsonrpc: '2.0', id: 1, method: 'tools/call', params: { name: 'send_message', arguments: { text: '한집 문 잘 열렸네' } } })).json();
@@ -220,7 +220,7 @@ test('앱 연결 주소: 봇 식구만(방장·손님·꺼진 이는 안 됨), �
   const port = 21000 + Math.floor(Math.random() * 20000), logs = [];
   fs.writeFileSync(path.join(local, 'hanjip.json'), JSON.stringify({ windowGate: false, owner: '방장', workRoot: path.join(d, 'w'), port: 0, door: { enabled: true, port, publicUrl: 'https://door.example' },
     seratalk: { url: `http://127.0.0.1:${port}`, local: hall }, workers: { 디아: { kind: 'claude-code', exe: path.join(__dirname, 'fake-claude.js') } } }));
-  const app = startHanjip({ local, listen: false, log: l => logs.push(l) }); t.after(() => { app.stop(); fs.rmSync(d, { recursive: true, force: true }); });
+  const app = startHanjip({ local, listen: false, log: l => logs.push(l) }); t.after(() => { app.stop(); fs.rmSync(d, { recursive: true, force: true, maxRetries: 10, retryDelay: 200 }); });
   // 0.30: 주소에는 멤버의 진짜 열쇠가 아니라 그 연결에만 쓰는 열쇠
   const url = app.hall.appLink('세라').url, tok = url.split('/mcp/')[1];
   assert.match(url, /^https:\/\/door\.example\/mcp\/[a-f0-9]{64}$/);
@@ -239,7 +239,7 @@ test('앱 연결 주소: 봇 식구만(방장·손님·꺼진 이는 안 됨), �
 // Defense Factory 11-16 남은 지적: 앱 연결 주소에 멤버의 진짜 열쇠가 들어가던 것 → 연결 전용 열쇠(따로 끊기·안 쓰면 만료·파일엔 해시만)
 test('앱 연결 전용 열쇠: MCP 두 길로만 통하고, 끊으면 바로 안 되고, REST·꺼진 식구·방장은 안 됨. 옛 주소(멤버 열쇠)는 설정으로 막을 수 있음', async t => {
   const { createAppLinks } = require('../hall/app-links');
-  const d = fs.mkdtempSync(path.join(os.tmpdir(), 'hj-link-')); t.after(() => fs.rmSync(d, { recursive: true, force: true }));
+  const d = fs.mkdtempSync(path.join(os.tmpdir(), 'hj-link-')); t.after(() => fs.rmSync(d, { recursive: true, force: true, maxRetries: 10, retryDelay: 200 }));
   fs.writeFileSync(path.join(d, 'members.json'), JSON.stringify({ members: MEMBERS }));
   const store = createStore(path.join(d, 'data'));
   const tools = createTools(store, () => MEMBERS.filter(m => m.role !== 'guest').map(({ key, ...m }) => m));
@@ -322,4 +322,61 @@ test('MCP: 주소에 열쇠 없이 POST /mcp + Authorization: Bearer 로도 됨,
   const ok = await call(K('b'), { jsonrpc: '2.0', id: 1, method: 'tools/call', params: { name: 'check_in', arguments: {} } });
   assert.equal(ok.status, 200); assert.match(JSON.stringify(await ok.json()), /너는 디아/);
   for (const bad of [null, K('9'), 'x', K('d'), K('e')]) assert.equal((await call(bad, { jsonrpc: '2.0', id: 1, method: 'initialize', params: {} })).status, 401, String(bad).slice(0, 4));
+});
+
+// "폰 연결에 제한을 두지 말고, 사용자 책임": 연결은 끊을 때까지. 기한을 두고 싶은 집만 door.phoneDays.
+test('방장 폰: 연결은 기한 없이(끊을 때까지) — 쿠키는 400일씩 새로, 끊으면 바로 끝, phoneDays를 두면 그 날수만', async t => {
+  const mk = () => { let used = false; const T = 'e'.repeat(63) + 'f'; return { T, phone: { state: () => ({ owner: '방장' }), pairOk: tok => tok === T && !used, pairTake: tok => (tok === T && !used ? (used = true) : false) } }; };
+  const a = mk(), { base, d, door } = await setup(t, { phone: a.phone });
+  const r = await fetch(`${base}/p/${a.T}`, { method: 'POST', headers: { 'x-hanjip-door': '1' } });
+  const set = r.headers.get('set-cookie'); assert.match(set, /Max-Age=34560000$/, '브라우저 한도인 400일');
+  const file = () => Object.values(JSON.parse(fs.readFileSync(path.join(d, 'phone-sessions.json'), 'utf8')));
+  assert.equal(file()[0].exp, 0, '파일에 끝나는 날 없음'); assert.equal(door.phones.list()[0].exp, '', '목록에도 끝나는 날 없음');
+  const ck = { cookie: set.split(';')[0] };
+  const page = await fetch(`${base}/m`, { headers: ck }); assert.equal(page.status, 200);
+  assert.match(page.headers.get('set-cookie') || '', /^__Host-hj_m=[a-f0-9]{64}; HttpOnly; Secure; SameSite=Lax; Path=\/; Max-Age=34560000$/, '폰 화면을 열 때마다 400일을 새로');
+  assert.equal(page.headers.get('set-cookie').split(';')[0], ck.cookie, '같은 연결 그대로(새 열쇠를 만들지 않음)');
+  assert.equal(door.phones.revoke('all'), 1); assert.equal((await fetch(`${base}/m`, { headers: ck })).status, 404, '끊으면 바로 못 들어옴');
+  // 기한을 둔 집
+  const b = mk(), two = await setup(t, { phone: b.phone, phoneDays: () => 7 });
+  const r2 = await fetch(`${two.base}/p/${b.T}`, { method: 'POST', headers: { 'x-hanjip-door': '1' } });
+  const age = Number(/Max-Age=(\d+)$/.exec(r2.headers.get('set-cookie'))[1]); assert.ok(age > 7 * 86400 - 60 && age <= 7 * 86400);
+  assert.ok(two.door.phones.list()[0].exp, '끝나는 날이 있음');
+  const p2 = await fetch(`${two.base}/m`, { headers: { cookie: r2.headers.get('set-cookie').split(';')[0] } }); assert.equal(p2.status, 200); assert.equal(p2.headers.get('set-cookie'), null, '기한을 둔 연결은 늘리지 않음');
+});
+
+// 세라 12-13: 기한 없는 연결이라, 끊기를 파일에 못 적으면 "끊었다"고 말하지 않는다(다시 켜면 되살아나니까). 그리고 알림용 "살아 있나" 확인.
+test('방장 폰: 끊기는 파일에 적힌 뒤에만 성공, 살아 있는 연결만 alive', async t => {
+  const d = fs.mkdtempSync(path.join(os.tmpdir(), 'hj-door-')); t.after(() => fs.rmSync(d, { recursive: true, force: true, maxRetries: 10, retryDelay: 200 }));
+  fs.writeFileSync(path.join(d, 'members.json'), JSON.stringify({ members: MEMBERS }));
+  const store = createStore(path.join(d, 'data')), tools = createTools(store, () => MEMBERS.filter(m => m.role !== 'guest').map(({ key, ...m }) => m));
+  let used = false, broken = false; const T = 'e'.repeat(63) + 'f', lines = [];
+  let blind = false;
+  const io = { ...fs, writeFileSync: (f, ...a) => { if (broken && String(f).includes('phone-sessions')) throw Object.assign(new Error('disk'), { code: 'ENOSPC' }); return fs.writeFileSync(f, ...a); },
+    readFileSync: (f, ...a) => { if (blind && String(f).endsWith('phone-sessions.json')) throw Object.assign(new Error('io'), { code: 'EIO' }); return fs.readFileSync(f, ...a); } };
+  const ui = path.join(d, 'm.html'); fs.writeFileSync(ui, '<p>폰</p>');
+  const door = createDoor({ hallDir: d, store, tools, io, uiFile: ui, log: l => lines.push(l), phone: { state: () => ({ owner: '방장' }), pairOk: tok => tok === T && !used, pairTake: tok => (tok === T && !used ? (used = true) : false) } });
+  await new Promise(r => door.server.listen(0, '127.0.0.1', r)); t.after(() => door.server.close());
+  const base = `http://127.0.0.1:${door.server.address().port}`;
+  const set = (await fetch(`${base}/p/${T}`, { method: 'POST', headers: { 'x-hanjip-door': '1' } })).headers.get('set-cookie'), ck = { cookie: set.split(';')[0] };
+  const h = crypto.createHash('sha256').update(ck.cookie.split('=')[1]).digest('hex');
+  assert.equal(door.phones.alive(h), true); assert.equal(door.phones.alive('f'.repeat(64)), false); assert.equal(door.phones.alive(''), false);
+  broken = true;
+  assert.throws(() => door.phones.revoke('all'), e => e.code === 'PHONE_SAVE');
+  assert.equal(door.phones.list().length, 1, '못 적었으면 목록에 그대로(다시 누를 수 있게)');
+  assert.equal((await fetch(`${base}/m`, { headers: ck })).status, 200, '아직 연결돼 있음 — 화면도 그렇게 보여야 함');
+  assert.ok(lines.some(l => /끊기를 파일에 적지 못했어요/.test(l)));
+  // 폰에서 누르는 로그아웃도 같다: 못 적으면 500, 쿠키는 그대로
+  const out = await fetch(`${base}/m/api/logout`, { method: 'POST', headers: { ...ck, 'x-hanjip-door': '1' } });
+  assert.equal(out.status, 500); assert.equal(out.headers.get('set-cookie'), null); assert.equal((await fetch(`${base}/m`, { headers: ck })).status, 200);
+  broken = false;
+  // 파일을 못 읽을 때: 들어오는 쪽은 막고, 끊기는 "못 끊었다"고 알림. 읽기가 돌아오면 그대로 한 대
+  blind = true; fs.utimesSync(path.join(d, 'phone-sessions.json'), new Date(), new Date(Date.now() + 5000));
+  assert.equal((await fetch(`${base}/m`, { headers: ck })).status, 404, '못 읽는 동안은 못 들어옴');
+  assert.throws(() => door.phones.revoke('all'), e => e.code === 'PHONE_SAVE'); assert.equal(door.phones.alive(h), false);
+  blind = false;
+  assert.equal(door.phones.list().length, 1, '읽기가 돌아오면 그 폰이 그대로 보임'); assert.equal((await fetch(`${base}/m`, { headers: ck })).status, 200);
+  assert.equal(door.phones.revoke('all'), 1); assert.equal(door.phones.alive(h), false);
+  assert.equal((await fetch(`${base}/m`, { headers: ck })).status, 404);
+  assert.deepEqual(JSON.parse(fs.readFileSync(path.join(d, 'phone-sessions.json'), 'utf8')), {});
 });

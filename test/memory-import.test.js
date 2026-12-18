@@ -18,7 +18,7 @@ function world(t) {
   const src = { sera: path.join(vault, '07_INDEX', 'sera.sqlite'), memory: path.join(vault, 'memory.sqlite'), continuity: path.join(vault, 'continuity.sqlite') };
   for (const [k, f] of Object.entries(src)) { const db = new DatabaseSync(f); db.exec(fs.readFileSync(path.join(FX, k + '.sql'), 'utf8')); db.close(); }
   const e = createEngine({ dir: path.join(dir, 'mem'), secretKind });
-  t.after(() => { e.close(); fs.rmSync(dir, { recursive: true, force: true }); });
+  t.after(() => { e.close(); fs.rmSync(dir, { recursive: true, force: true, maxRetries: 10, retryDelay: 200 }); });
   return { dir, src, e, work: path.join(dir, 'mem', 'import') };
 }
 

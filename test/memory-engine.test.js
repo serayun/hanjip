@@ -10,7 +10,7 @@ function world(t, opts = {}) {
   const dir = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), 'hj-mem-')));
   let clock = Date.parse('2026-11-19T00:00:00Z');
   const e = createEngine({ dir, secretKind, now: () => clock, ...opts });
-  t.after(() => { e.close(); fs.rmSync(dir, { recursive: true, force: true }); });
+  t.after(() => { e.close(); fs.rmSync(dir, { recursive: true, force: true, maxRetries: 10, retryDelay: 200 }); });
   return { e, dir, tick: (ms = 60e3) => { clock += ms; return new Date(clock).toISOString(); }, at: () => new Date(clock).toISOString() };
 }
 
@@ -145,7 +145,7 @@ test('백업 → 빈 폴더 복원: 해시·무결성 확인, 지금 파일은 �
   // 빈 폴더에 실제로 복원
   const dir2 = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), 'hj-mem2-')));
   const e2 = createEngine({ dir: dir2, secretKind });
-  t.after(() => { e2.close(); fs.rmSync(dir2, { recursive: true, force: true }); });   // 윈도는 열린 파일을 못 지운다 — 닫고 지운다
+  t.after(() => { e2.close(); fs.rmSync(dir2, { recursive: true, force: true, maxRetries: 10, retryDelay: 200 }); });   // 윈도는 열린 파일을 못 지운다 — 닫고 지운다
   e2.restoreBackup(b.file);
   assert.deepEqual(e2.search({}).map(x => x.text), ['백업 전 기억']); assert.equal(e2.get(a.id).history.length, 1);
   e2.save({ text: '복원 뒤에도 쓸 수 있음' }, YUN);
@@ -186,7 +186,7 @@ test('내보내기: 이름이 정리 뒤 같아져도 쓴 사람별 파일을 �
 
 test('파일 지키기: 깨진 파일·남의 파일·더 새 판 파일은 열지 않고 건드리지도 않음', t => {
   const dir = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), 'hj-mem3-')));
-  t.after(() => fs.rmSync(dir, { recursive: true, force: true }));
+  t.after(() => fs.rmSync(dir, { recursive: true, force: true, maxRetries: 10, retryDelay: 200 }));
   const file = path.join(dir, 'hanjip-memory.sqlite');
   fs.writeFileSync(file, 'this is not sqlite at all, just text '.repeat(200));
   const before = fs.readFileSync(file);

@@ -5,7 +5,7 @@
 // - 부름 = 인증된 방장 글이 그 일꾼을 @멘션하거나 비공개로 보낸 것. 봇 글·인용은 부름이 아니다.
 // - 시작할 때 이미 있던 글은 지나간 일로 본다(밀린 일을 한꺼번에 돌리지 않음).
 // - 열쇠는 메모리에만. 화면·기록에 찍지 않는다.
-const HEADER = /^#(\d+) · ([^·\n]+) · (.+?) \((방장|bot|손님·격리)\)(?: → (.+?) \(비공개\))?(?: · #(\d+)에 답장)?$/;
+const HEADER = /^#(\d+) · ([^·\n]+) · (.+?) \((방장|bot|손님·격리)\)(?: → (.+?) \(비공개\))?(?: · #(\d+)에 답장)?( · 격리방)?$/;
 // 세라톡 글 시각 "MM-DD HH:MM"(이 PC 시간) → ISO. 연도는 올해, 미래로 넘어가면 작년.
 function when(s, now = new Date()) {
   const m = /^(\d{2})-(\d{2}) (\d{2}):(\d{2})$/.exec(String(s).trim()); if (!m) return undefined;
@@ -20,7 +20,7 @@ function parse(text) {
     const h = HEADER.exec(line);
     if (h) {
       cur = { id: Number(h[1]), at: when(h[2]), from: h[3], role: h[4] === '방장' ? 'owner' : h[4] === 'bot' ? 'bot' : 'guest',
-        to: h[5] ? h[5].split(', ').map(s => s.trim()).filter(Boolean) : [], replyTo: h[6] ? Number(h[6]) : undefined, text: '' };
+        to: h[5] ? h[5].split(', ').map(s => s.trim()).filter(Boolean) : [], replyTo: h[6] ? Number(h[6]) : undefined, ...(h[7] ? { room: 'cage' } : {}), text: '' };
       out.push(cur); continue;
     }
     if (cur && line.startsWith('  | ')) cur.text += (cur.text ? '\n' : '') + line.slice(4);
@@ -46,11 +46,13 @@ function mentions(text, names) {
   return idle ? [...named, idle] : named;
 }
 
-function createSeratalkChannel({ url, keyFor, ownerKey = () => null, owner, workers, names = workers, onCall = () => {}, fetch = globalThis.fetch,
+function createSeratalkChannel({ url, keyFor, ownerKey = () => null, owner, workers, names = workers, onCall = () => {}, chairFor = () => null, fetch = globalThis.fetch,
   pollMs = 3000, log = () => {}, limit = 30, botCallers = [] } = {}) {
   const cache = new Map(); // id → { from, role, to, mentions, text, replyTo }
   const last = new Map(); // worker → highest message id seen
-  const timers = [];
+  // 걸어 둔 타이머: 울리면 바로 빼낸다(3초마다 쌓이기만 하던 것 — 지니 12-15 감사). stop()은 남은 것만 끈다.
+  const timers = new Set();
+  const later = (fn, ms) => { const t = setTimeout(() => { timers.delete(t); fn(); }, ms); timers.add(t); };
   let stopped = false;
   let feed = [];
   // 봇 부름: 방장이 정한 가족 봇(botCallers)이 @이름으로 부른 글도 일을 시작한다.
@@ -83,24 +85,31 @@ function createSeratalkChannel({ url, keyFor, ownerKey = () => null, owner, work
       const byOwner = m.role === 'owner' && m.from === owner;
       // 방장이 식구 글에 ↩답장하면 @ 없이도 그 식구를 부름("깨우는 방식이 귀찮아"). 다른 @이 있으면 그 사람만.
       const replied = byOwner && m.replyTo && !mentions(m.text, names).length && cache.get(m.replyTo)?.from === name;
-      const direct = mentions(m.text, [name]).length > 0 || m.to.includes(name) || replied;
+      // 모임이 열려 있으면 방장이 @ 없이 모두에게 쓴 글은 그 모임 진행자를 부름(12-15 카운슬, core/meeting.js)
+      let chaired = false; if (byOwner && !m.to.length && m.room !== 'cage' && !mentions(m.text, names).length) try { chaired = chairFor(m.id) === name; } catch { chaired = false; }
+      const direct = mentions(m.text, [name]).length > 0 || m.to.includes(name) || replied || chaired;
       if (direct && (byOwner || (m.from !== name && botCall(m)))) { try { onCall(name, m.id, { from: m.from, byOwner }); } catch { log('channel onCall error'); } }
     }
     last.set(name, top);
   }
   function loop(name) {
-    let first = true;
+    let first = true, lastErr = '';
+    // 같은 오류는 한 번만 적는다(열쇠 없는 식구가 3초마다 로그를 채우던 것, 디아 12-10 점검). 열쇠가 없으면 1분에 한 번만 다시 본다.
     const tick = async () => {
       if (stopped) return;
-      try { await poll(name, { first }); first = false; } catch (e) { log(`seratalk ${name} ${e.code || 'error'}`); }
-      if (!stopped) timers.push(setTimeout(tick, pollMs));
+      let code = '';
+      try { await poll(name, { first }); first = false; } catch (e) { code = e.code || 'error'; }
+      if (code && code !== lastErr) log(`seratalk ${name} ${code}`);
+      if (!code && lastErr) log(`seratalk ${name} ok`);
+      lastErr = code;
+      if (!stopped) later(tick, code === 'CHANNEL_NO_KEY' ? Math.max(pollMs, 60000) : pollMs);
     };
     tick();
   }
   // 한집 화면용: 방장 열쇠로 최근 글(방장은 모두 봄). 읽음 표시는 안 건드림.
   async function refreshFeed() { feed = parse(await call(owner, 'read_messages', { limit: 40 })); return feed; }
   function feedLoop() {
-    const tick = async () => { if (stopped) return; try { await refreshFeed(); } catch (e) { log(`seratalk feed ${e.code || 'error'}`); } if (!stopped) timers.push(setTimeout(tick, pollMs)); };
+    const tick = async () => { if (stopped) return; try { await refreshFeed(); } catch (e) { log(`seratalk feed ${e.code || 'error'}`); } if (!stopped) later(tick, pollMs); };
     tick();
   }
   return Object.freeze({
@@ -112,18 +121,41 @@ function createSeratalkChannel({ url, keyFor, ownerKey = () => null, owner, work
       if (!Number.isSafeInteger(b) || b < 1) return [];
       return parse(await call(owner, 'read_messages', { limit: n, before: b })).filter(m => m.id < b).sort((x, y) => x.id - y.id);
     },
-    // 한집 화면 입력창 → 방장 이름으로 세라톡에 글쓰기
-    async say(text) { const r = await call(owner, 'send_message', { text }); refreshFeed().catch(() => {}); return r; },
-    stop() { stopped = true; for (const t of timers) clearTimeout(t); },
+    // 한집 화면 입력창 → 방장 이름으로 세라톡에 글쓰기. ↩답장이면 원글 번호도 같이(그래야 @ 없이 그 식구를 부름 — 지니 12-15 감사)
+    // 귓속말에 답장하면 답장도 같은 사람들만 보게(교차 검토): 원글의 보낸 이·받는 이를 방장 열쇠로 다시 확인하고,
+    // 원글을 찾지 못하면(공개 범위를 모르면) 보내지 않는다.
+    async say(text, { replyTo } = {}) {
+      // 답장 번호를 안 줬을 때만 새 글. 번호를 줬는데 이상하면 새 글로 보내지 않고 멈춘다(교차 검토).
+      const given = replyTo !== undefined;   // 빈 문자열·null도 '번호를 줬는데 이상함'으로 본다(교차 검토)
+      if (!given) { const r = await call(owner, 'send_message', { text }); refreshFeed().catch(() => {}); return r; }
+      const rt = Number(replyTo);
+      if (!(Number.isSafeInteger(rt) && rt > 0)) throw Object.assign(new Error(), { code: 'REPLY_UNKNOWN' });
+      const orig = parse(await call(owner, 'read_messages', { limit: 5, before: rt + 1 })).find(m => m.id === rt);
+      // 원글이 가족방 글인지 확인된 경우에만(격리방 글이면 답장이 전체방에 새므로 멈춤)
+      if (!orig || orig.room === 'cage') throw Object.assign(new Error(), { code: 'REPLY_UNKNOWN' });
+      const to = orig.to.length ? [...new Set([orig.from, ...orig.to])].filter(n => n !== owner) : [];
+      if (orig.to.length && !to.length) throw Object.assign(new Error(), { code: 'REPLY_UNKNOWN' });
+      const r = await call(owner, 'send_message', { text, reply_to: rt, ...(to.length ? { to } : {}) });
+      refreshFeed().catch(() => {}); return r;
+    },
+    stop() { stopped = true; for (const t of timers) clearTimeout(t); timers.clear(); },
+    pendingTimers: () => timers.size, // 시험용
     poll, // 시험용
     // 연결기용 메타데이터(본문 없음)
     envelope(id) { const m = cache.get(id); return m && { from: m.from, to: m.to, room: undefined, mentions: m.mentions, ...(m.role !== 'owner' && botCall(m) ? { botCall: true } : {}) }; },
     // 일꾼용: 그 일꾼 열쇠로 실제로 보인 글만
     // 가족방 최근 글(그 식구 열쇠로 실제로 보인 것만, 이 글 앞으로 최대 10개·3000자): 깨어날 때마다 앞 대화를 알게
     // 앱 몸 먼저(11-30, 교차 검토): 그 식구가 이 글에 답장했나(캐시에 보인 것만)
+    // 다시 시작한 뒤 기다리던 부름(교차 검토): 최근 30개 밖으로 밀린 원글과 그 뒤 답장을 그 식구 열쇠로 다시 읽어 둠
+    async recall(name, msgId) {
+      const id = Number(msgId); if (!Number.isSafeInteger(id) || id < 1) return false;
+      for (const m of parse(await call(name, 'read_messages', { after: id - 1, limit: 200 }))) remember({ ...m, viewer: name });
+      return cache.has(id);
+    },
     repliedTo(name, msgId) { for (const m of cache.values()) if (m.from === name && Number(m.replyTo) === Number(msgId)) return true; return false; },
     recentFor(name, msgId, { count = 10, chars = 3000 } = {}) {
-      const list = [...cache.values()].filter(m => m.id < msgId && m.seenBy.has(name)).sort((a, b) => b.id - a.id);
+      // 귓속말(받는 사람을 정한 글)은 '최근 글'에 싣지 않는다 — 다음 가족방 답의 입력에 섞이지 않게(교차 검토)
+      const list = [...cache.values()].filter(m => m.id < msgId && m.seenBy.has(name) && !(Array.isArray(m.to) && m.to.length)).sort((a, b) => b.id - a.id);
       const out = []; let total = 0;
       for (const m of list) {
         if (out.length >= count) break;

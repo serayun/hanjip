@@ -1,0 +1,7 @@
+{
+  "$schema": "../gen/schemas/desktop-schema.json",
+  "identifier": "default",
+  "description": "껍데기 화면은 Tauri 명령을 하나도 쓰지 않는다. 한집 화면(127.0.0.1)에도 아무 권한을 주지 않는다.",
+  "windows": ["main"],
+  "permissions": []
+}

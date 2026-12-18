@@ -6,7 +6,7 @@ const { createKeyStore } = require('../core/keys');
 const { runChatLoop } = require('../core/providers/chat-loop');
 const { main } = require('../pc/hanjip_keys.cjs');
 
-const tmp = t => { const d = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), 'c1-'))); t.after(() => fs.rmSync(d, { recursive: true, force: true })); return d; };
+const tmp = t => { const d = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), 'c1-'))); t.after(() => fs.rmSync(d, { recursive: true, force: true, maxRetries: 10, retryDelay: 200 })); return d; };
 const write = (dir, data) => { const f = path.join(dir, 'p.json'); fs.writeFileSync(f, JSON.stringify(data)); return f; };
 
 test('shipped registry loads: https only, one host each, no secrets in the file', () => {

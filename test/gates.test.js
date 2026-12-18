@@ -6,7 +6,7 @@ const fs = require('node:fs'), os = require('node:os'), path = require('node:pat
 const { createGates } = require('../core/gates');
 const { createTools } = require('../hall/tools');
 
-const tmp = t => { const d = fs.mkdtempSync(path.join(os.tmpdir(), 'hj-gate-')); t.after(() => fs.rmSync(d, { recursive: true, force: true })); return path.join(d, 'gates.json'); };
+const tmp = t => { const d = fs.mkdtempSync(path.join(os.tmpdir(), 'hj-gate-')); t.after(() => fs.rmSync(d, { recursive: true, force: true, maxRetries: 10, retryDelay: 200 })); return path.join(d, 'gates.json'); };
 
 test('올리고·정하고·판이 다르면 거절·다시 켜도 남음', t => {
   const file = tmp(t);

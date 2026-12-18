@@ -12,7 +12,7 @@ const fakeExe = path.join(__dirname, 'fake-claude.js');
 
 function setupDir(t, keep = false) {   // keep: 지우기는 부른 쪽이(한집을 끈 뒤에 — 윈도에서 열린 기억 파일)
   const dir = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), 'hanjip-st-')));
-  if (!keep) t.after(() => fs.rmSync(dir, { recursive: true, force: true }));
+  if (!keep) t.after(() => fs.rmSync(dir, { recursive: true, force: true, maxRetries: 10, retryDelay: 200 }));
   const stLocal = path.join(dir, 'st'); fs.mkdirSync(stLocal);
   fs.writeFileSync(path.join(stLocal, 'members.json'), JSON.stringify({ members }));
   const local = path.join(dir, 'local'); fs.mkdirSync(local);
@@ -93,7 +93,7 @@ test('화면 경로: 토큰 필요, 저장 오류는 코드만, 다시 시작은
   const app = startHanjip({ local, listen: false, log: () => {}, restart: () => { restarted++; } });
   await new Promise(r => app.server.listen(0, '127.0.0.1', r));
   const port = app.server.address().port;
-  t.after(async () => { app.stop(); await st.close(); fs.rmSync(dir, { recursive: true, force: true }); });   // 끈 뒤에 지움(윈도)
+  t.after(async () => { app.stop(); await st.close(); fs.rmSync(dir, { recursive: true, force: true, maxRetries: 10, retryDelay: 200 }); });   // 끈 뒤에 지움(윈도)
   const req = (p, { method = 'GET', token = app.token, body } = {}) => new Promise((resolve, reject) => {
     const r = http.request({ host: '127.0.0.1', port, path: p, method, headers: { host: `127.0.0.1:${port}`, ...(token ? { 'x-hanjip-token': token } : {}) } }, res => {
       let b = ''; res.on('data', c => { b += c; }); res.on('end', () => resolve({ status: res.statusCode, body: JSON.parse(b) }));
@@ -140,4 +140,16 @@ test('세라(Codex)·지니(Gemini CLI) 넣기: 실행 파일 있어야, 지니�
   assert.equal(s.findCli('grok'), '');
   const g2 = s.save({ workers: { 디아: { kind: 'claude-code', exe: fakeExe }, 지니: { kind: 'agy', exe: fakeExe } } });
   assert.equal(g2.workers.지니.kind, 'agy', '지니는 Antigravity도 됨');
+});
+
+// 명단에 없는 채로 이미 있던 멤버가 있으면 멤버 탭 저장이 통째로 "가족방에 없는 이름"으로 실패했다 — 새 이름만 검사
+test('설정 저장: 이미 있던 멤버는 가족방 명단에 없어도 저장 막지 않음(새 이름만 검사)', t => {
+  const { local, dir } = setupDir(t);
+  const f = path.join(local, 'hanjip.json'); const c = JSON.parse(fs.readFileSync(f, 'utf8'));
+  c.workers.아스트라 = { kind: 'api', provider: 'venice', model: 'x' }; fs.writeFileSync(f, JSON.stringify(c));
+  const s = createSettings({ local, root: dir, platform: 'linux', env: {} });
+  const all = s.get().workers;
+  assert.doesNotThrow(() => s.save({ dailyJobs: 7, workers: Object.fromEntries(Object.entries(all).map(([n, w]) => [n, { ...w, kind: w.kind }])) }));
+  assert.equal(JSON.parse(fs.readFileSync(f, 'utf8')).dailyJobs, 7);
+  assert.throws(() => s.save({ workers: { ...all, 손님: { kind: 'api', provider: 'venice', model: 'x' } } }), e => e.code === 'CONFIG_NOT_MEMBER');
 });

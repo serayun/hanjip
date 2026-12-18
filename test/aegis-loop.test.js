@@ -57,9 +57,12 @@ test('0.38.1 마무리: 예산이 바닥나기 전에 도구 없이 "지금 답�
   assert.ok(s2.bodies.slice(0, -1).every(b => !b.tool_choice));
 });
 
-test('0.38.1 마무리 없이(wrapUp 없음)는 예전처럼 PROVIDER_BUDGET', async t => {
-  const f = await server(t, k => call('list_files', { dir: 'd' + k }));
-  await assert.rejects(runChatLoop(opts(f.base, { maxCost: 0.5, tokenPriceCeiling: 0.00001, limits: { tokens: 100000, steps: 40 } })), { code: 'PROVIDER_BUDGET' });
+test('0.38.1 마무리 없이(wrapUp 없음)는 예전처럼 PROVIDER_BUDGET — 1.12.3부터 실제로 쓴 토큰으로 셈', async t => {
+  const f = await server(t, k => ({ ...call('list_files', { dir: 'd' + k }), usage: { total_tokens: 1000 } }));
+  await assert.rejects(runChatLoop(opts(f.base, { limits: { tokens: 5000, steps: 40 } })), { code: 'PROVIDER_BUDGET' });
+  // 실제 사용이 작으면 어림값이 쌓여도 예산으로 멈추지 않고 걸음 한도까지 감
+  const g = await server(t, k => call('list_files', { dir: 'd' + k }));
+  await assert.rejects(runChatLoop(opts(g.base, { maxCost: 0.5, tokenPriceCeiling: 0.00001, limits: { tokens: 100000, steps: 40 } })), { code: 'PROVIDER_STEPS' });
 });
 
 test('0.38.1 마무리 요청에 또 도구를 부르면 PROVIDER_TOOLS', async t => {

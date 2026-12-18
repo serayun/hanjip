@@ -4,7 +4,7 @@ const assert = require('node:assert/strict');
 const fs = require('node:fs'), os = require('node:os'), path = require('node:path'), crypto = require('node:crypto');
 const { createPush, encrypt } = require('../core/push');
 
-const tmp = t => { const d = fs.mkdtempSync(path.join(os.tmpdir(), 'push-')); t.after(() => fs.rmSync(d, { recursive: true, force: true })); return d; };
+const tmp = t => { const d = fs.mkdtempSync(path.join(os.tmpdir(), 'push-')); t.after(() => fs.rmSync(d, { recursive: true, force: true, maxRetries: 10, retryDelay: 200 })); return d; };
 // 폰(브라우저) 쪽을 흉내: 받는 열쇠 + 비밀
 function fakeBrowser(endpoint = 'https://fcm.googleapis.com/fcm/send/abc123') {
   const ecdh = crypto.createECDH('prime256v1'); ecdh.generateKeys();
@@ -56,4 +56,23 @@ test('보내기: VAPID 서명 확인 가능, 내용은 누가·어디만, 끝난
   assert.equal(createPush({ dir: d, fetchFn }).publicKey(), p.publicKey());
   assert.equal(p.unsubscribe(a.sub.endpoint).removed, 1); assert.equal(p.count(), 0);
   assert.deepEqual(await p.send({ body: 'x' }), { sent: 0 });
+});
+
+// 세라 12-13: 끊은 폰(또는 방장 열쇠가 바뀐 폰)에는 알림을 보내지 않는다. 구독마다 그 폰 연결의 해시를 적어 두고, 보낼 때 살아 있는지 묻는다.
+test('보내기: 연결이 살아 있는 폰에만 — 끊은 폰·표시 없는 옛 구독은 빼고 목록에서도 지움, 물어볼 수 없으면 안 보냄', async t => {
+  const d = tmp(t), hits = [];
+  const push = createPush({ dir: d, fetchFn: async url => { hits.push(url); return { status: 201 }; } });
+  const A = 'a'.repeat(64), B = 'b'.repeat(64);
+  push.subscribe(fakeBrowser('https://fcm.googleapis.com/fcm/send/live').sub, '폰A', A);
+  push.subscribe(fakeBrowser('https://fcm.googleapis.com/fcm/send/gone').sub, '폰B', B);
+  push.subscribe(fakeBrowser('https://fcm.googleapis.com/fcm/send/old').sub, '옛 구독');
+  push.subscribe(fakeBrowser('https://fcm.googleapis.com/fcm/send/bad').sub, '이상한 표시', '../x');
+  const saved = JSON.parse(fs.readFileSync(path.join(d, 'subs.json'), 'utf8'));
+  assert.deepEqual(saved.map(s => s.sess), [A, B, undefined, undefined], '해시 모양만 적음');
+  push.only(() => { throw new Error('문이 아직 없음'); });
+  assert.deepEqual(await push.send({ body: 'x' }), { sent: 0 }); assert.equal(hits.length, 0); assert.equal(push.count(), 4, '물어볼 수 없을 땐 지우지도 않음');
+  push.only(s => s.sess === A);
+  const r = await push.send({ title: '한집', body: '세라 → 방장 · 전체방' });
+  assert.equal(r.sent, 1); assert.deepEqual(hits, ['https://fcm.googleapis.com/fcm/send/live']);
+  assert.equal(push.count(), 1, '끊은 폰·옛 구독은 목록에서도 빠짐');
 });

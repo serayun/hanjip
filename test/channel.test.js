@@ -52,6 +52,21 @@ test('방장이 식구 글에 ↩답장하면 @ 없이 그 식구를 부름; 다
   assert.deepEqual(calls, [['디아', r1.id], ['일꾼', r2.id]]); void r3;
 });
 
+test('모임이 열려 있으면 방장이 @ 없이 쓴 글이 진행자를 부름; @한 글·귓속말·판단 오류는 원래대로(12-15 카운슬)', async t => {
+  const st = createFakeSeratalk(members); const url = await st.listen(); t.after(st.close);
+  const calls = []; let open = new Set();
+  const ch = createSeratalkChannel({ url, keyFor, owner: '방장', workers: ['디아', '일꾼'], onCall: (n, id) => calls.push([n, id]),
+    chairFor: id => { if (id === -1) throw new Error('x'); return open.has(id) ? '디아' : null; } });
+  await ch.poll('디아', { first: true }); await ch.poll('일꾼', { first: true });
+  const a = st.add('방장', '나도 하나 말할게'), b = st.add('방장', '@일꾼 이건 너가'), c = st.add('방장', '모임 아닐 때 혼잣말'), d = st.add('방장', '비밀', { to: ['디아'] });
+  open = new Set([a.id, b.id, d.id]);
+  await ch.poll('디아'); await ch.poll('일꾼');
+  assert.ok(calls.some(([n, id]) => n === '디아' && id === a.id), '열린 모임의 @ 없는 글 → 진행자');
+  assert.ok(!calls.some(([n, id]) => n === '디아' && id === b.id), '@일꾼 글은 진행자를 안 부름');
+  assert.ok(!calls.some(([, id]) => id === c.id), '모임 아닐 때는 아무도');
+  assert.ok(calls.some(([n, id]) => n === '디아' && id === d.id), '귓속말은 원래대로(받는 사람이니 부름)');
+});
+
 test('reply posts as that worker with reply_to and private audience', async t => {
   const st = createFakeSeratalk(members); const url = await st.listen(); t.after(st.close);
   const ch = createSeratalkChannel({ url, keyFor, owner: '방장', workers: ['디아'] });
@@ -91,4 +106,59 @@ test('가족방 최근 글: 부른 글 앞의, 그 식구가 볼 수 있는 글�
   const r = ch.recentFor('디아', call.id);
   assert.equal(r.length, 10); assert.equal(r[0].text, '글 3'); assert.equal(r.at(-1).text, '글 12');
   assert.ok(!r.some(m => m.text === '세라만' || m.text === '뒤의 글'));
+});
+
+test('한집 화면에서 방장이 ↩답장하면 원글 번호도 같이 올라감(지니 12-15 감사); 번호를 안 주면 새 글', async t => {
+  const st = createFakeSeratalk(members); const url = await st.listen(); t.after(st.close);
+  const ownerKey = () => 'k-owner';
+  const ch = createSeratalkChannel({ url, keyFor, ownerKey, owner: '방장', workers: ['디아'] });
+  const q = st.add('디아', '이거 할까?');
+  await ch.say('응 해 줘', { replyTo: q.id });
+  await ch.say('그냥 글');
+  await ch.say('번호 없음', { replyTo: undefined });
+  const sent = st.calls.filter(c => c.tool === 'send_message').map(c => c.args);
+  assert.deepEqual(sent, [{ text: '응 해 줘', reply_to: q.id }, { text: '그냥 글' }, { text: '번호 없음' }]);
+  assert.equal(st.messages.at(-3).reply_to, q.id);
+});
+
+test('귓속말에 ↩답장하면 답장도 그 사람들만 봄 — 제3자에게 안 보임(교차 검토); 원글을 모르면 안 보냄', async t => {
+  const st = createFakeSeratalk(members); const url = await st.listen(); t.after(st.close);
+  const ch = createSeratalkChannel({ url, keyFor, ownerKey: () => 'k-owner', owner: '방장', workers: ['디아'] });
+  const w = st.add('디아', '윤아 이건 비밀인데', { to: ['방장'] });          // 디아 → 방장 귓속말
+  const w2 = st.add('방장', '디아·일꾼만 봐', { to: ['디아', '일꾼'] });     // 방장 → 둘 귓속말
+  await ch.say('알았어 고마워', { replyTo: w.id });
+  await ch.say('둘 다 확인', { replyTo: w2.id });
+  const a = st.messages.at(-2), b = st.messages.at(-1);
+  assert.deepEqual(a.to, ['디아']); assert.equal(a.reply_to, w.id);
+  assert.deepEqual(b.to, ['디아', '일꾼']);
+  // 세라(제3자) 열쇠로는 답장이 안 보인다
+  const seraView = await fetch(`${url}/api/v1/read_messages`, { method: 'POST', headers: { authorization: 'Bearer k-sera', 'content-type': 'application/json' }, body: '{}' }).then(r => r.json());
+  assert.ok(!seraView.text.includes('알았어 고마워') && !seraView.text.includes('둘 다 확인'));
+  // 없는 원글에 답장 → 보내지 않음
+  const before = st.messages.length;
+  await assert.rejects(ch.say('어디에?', { replyTo: 999 }), e => e.code === 'REPLY_UNKNOWN');
+  assert.equal(st.messages.length, before);
+});
+
+test('잘못된 답장 번호·격리방 글에 답장하면 새 글로 새지 않고 멈춤(교차 검토 P1 두 건)', async t => {
+  const st = createFakeSeratalk(members); const url = await st.listen(); t.after(st.close);
+  const ch = createSeratalkChannel({ url, keyFor, ownerKey: () => 'k-owner', owner: '방장', workers: ['디아'] });
+  const cage = st.add('일꾼', '격리방에서 온 글', { room: 'cage' });
+  const before = st.messages.length;
+  for (const bad of ['abc', 0, -3, 1.5, '12x', '', null])
+    await assert.rejects(ch.say('비밀 답장', { replyTo: bad }), e => e.code === 'REPLY_UNKNOWN', String(bad));
+  await assert.rejects(ch.say('비밀 답장', { replyTo: cage.id }), e => e.code === 'REPLY_UNKNOWN');
+  assert.equal(st.messages.length, before, '아무것도 안 보냄');
+  assert.ok(!st.calls.some(c => c.tool === 'send_message'));
+  assert.equal(parse('#9 · 11-08 16:50 · 일꾼 (bot) · 격리방\n  | 안녕')[0].room, 'cage');
+});
+
+test('타이머는 울리면 빠지고 쌓이지 않음(지니 12-15 감사), stop은 남은 것만 끔', async t => {
+  const st = createFakeSeratalk(members); const url = await st.listen(); t.after(st.close);
+  const ch = createSeratalkChannel({ url, keyFor, ownerKey: () => 'k-owner', owner: '방장', workers: ['디아', '일꾼'], pollMs: 5 });
+  ch.start();
+  await new Promise(r => setTimeout(r, 200));   // 루프가 여러 바퀴 돎
+  assert.ok(ch.pendingTimers() <= 3, `걸어 둔 타이머는 루프 수(3) 이하: ${ch.pendingTimers()}`);
+  ch.stop();
+  assert.equal(ch.pendingTimers(), 0);
 });

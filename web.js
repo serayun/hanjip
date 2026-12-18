@@ -29,7 +29,7 @@ function createWeb(d) {
   const i18nSrc = () => { try { return io.readFileSync(path.join(uiDir, 'i18n.js'), 'utf8'); } catch { return ''; } };
   const page = () => io.readFileSync(uiFile, 'utf8').replace('__TOKEN__', token).replace('__UIVER__', uiVersion()).replace('<script>/*HANJIP_MD*/</script>', () => `<script>${mdSrc()}</script>`)
     .replace('<script>/*HANJIP_I18N*/</script>', () => `<script>${i18nSrc()}</script>`)
-    .replace('<script>/*HANJIP_STUDIO*/</script>', () => ['sns/studio-ui.js', 'board/board-ui.js', 'feedback/feedback-ui.js', 'aegis/aegis-ui.js', 'flow/flow.js', 'flow/flow-ui.js', 'hand/hand-ui.js'].map(f => { try { return `<script>${io.readFileSync(path.join(root, 'plugins', ...f.split('/')), 'utf8')}</script>`; } catch { return ''; } }).join(''))
+    .replace('<script>/*HANJIP_STUDIO*/</script>', () => ['sns/studio-ui.js', 'board/board-ui.js', 'feedback/feedback-ui.js', 'aegis/aegis-ui.js', 'flow/flow.js', 'flow/flow-ui.js', 'map/map.js', 'hand/hand-ui.js'].map(f => { try { return `<script>${io.readFileSync(path.join(root, 'plugins', ...f.split('/')), 'utf8')}</script>`; } catch { return ''; } }).join(''))
     .replace('<script>/*HANJIP_MEMORY*/</script>', () => { try { return `<script>${io.readFileSync(path.join(root, 'ui', 'memory.js'), 'utf8')}</script>`; } catch { return ''; } });
   const readFile = path.join(d.local, 'data', 'read.json');
   const seratalkRead = () => { try { return Number(JSON.parse(io.readFileSync(readFile, 'utf8')).seratalk) || 0; } catch { return 0; } };
@@ -117,7 +117,13 @@ function createWeb(d) {
     // 열린 한집 창이 있는지(옛 열쇠를 든 창 포함) — 한집_시작이 창을 또 열지 않게. 비밀 없음.
     if (req.method === 'GET' && p === '/api/state') lastWindowSeen = Date.now();
     // members: 지금 돌고 있는 한집이 아는 멤버 수(숫자만) — 설치 점검(pc/doctor.cjs)이 '설정 파일'이 아니라 '실제로 켜진 한집'을 확인하게
+    // 전용 창 껍데기가 "진짜 한집인가"를 확인(core/gate.js prove). 답은 HMAC뿐, 입장권은 안 나감(교차 검토)
+    if (req.method === 'GET' && p === '/api/hanjip-proof') return send(200, { app: 'hanjip', proof: gate ? gate.prove(u.searchParams.get('n')) : '' });
     if (req.method === 'GET' && p === '/api/window-seen') return send(200, { seen: Date.now() - lastWindowSeen < 6000, ...(liveMembers ? { members: liveMembers() } : {}) });
+    // 사람이 브라우저로 없는 주소를 열었을 때({"error":"token"} 날글자 대신) 열쇠 없는 안내 화면을 보여 준다(12-12 G5). API 호출은 그대로 아래 검사로.
+    if (req.method === 'GET' && !p.startsWith('/api/') && /text\/html/.test(String(req.headers.accept || ''))) {
+      try { return send(404, io.readFileSync(path.join(uiDir, 'gate.html'), 'utf8'), 'text/html'); } catch { /* 안내 파일이 없으면 아래로 */ }
+    }
     // 화면 열쇠가 맞더라도, 들어온 적 없는 브라우저(쿠키 없음)면 받지 않는다. 화면은 'token' 답을 받으면 스스로 새로고침 → 안내 화면.
     if (gate && !gate.hasSession(sid)) return send(403, { error: 'token' });
     if (req.headers['x-hanjip-token'] !== token) return send(403, { error: 'token' });
@@ -182,11 +188,16 @@ function createWeb(d) {
         // 앱으로 참여하는 식구: 가족방 명단의 봇 중 한집이 깨우지 않는 이 — 이름·마지막 접속만(열쇠 없음)
         if (p === '/api/app-members') {
           if (!hall) return send(200, { members: [] });
-          const wk = new Set(Object.entries(settings.get().workers || {}).filter(([, w]) => w.appOnly !== true && !(Number(w.appFirst) > 0)).map(([n]) => n));   // '앱으로만'·'앱 몸 먼저' 식구는 앱 식구로 보임(깨우는 주소를 걸 수 있게)
+          const wk = new Set(Object.entries(settings.get().workers || {}).filter(([, w]) => w.appOnly !== true && !(Number(w.appFirst) > 0) && w.cliFirst !== true).map(([n]) => n));   // '앱으로만'·'앱 몸 먼저' 식구는 앱 식구로 보임(깨우는 주소를 걸 수 있게)
           return send(200, { members: hall.members().filter(m => m.role === 'bot' && !m.disabled && !wk.has(m.name))
             .map(m => ({ name: m.name, ...(hall.store.presence ? hall.store.presence(m) : {}),
               // 0.30: 앱 연결 수(전용 열쇠)와, 주소에 멤버 열쇠가 든 옛 연결을 아직 쓰는지(열쇠 값은 없음)
               links: hall.appLinkCount ? hall.appLinkCount(m.name) : 0, wake: hall.appWakeHas ? hall.appWakeHas(m.name) : false, oldUrl: hall.oldUrl ? hall.oldUrl().includes(m.name) : false })) });
+        }
+        // OAuth 앱 연결(12-15): 기다리는 요청과 이어진 앱 목록(열쇠 없음). 잠금 화면 안에서만
+        if (p === '/api/oauth') {
+          const o = hall?.oauth; if (!o) return send(200, { pending: [], links: [], members: [] });
+          return send(200, { pending: o.listPending(), links: o.list(), members: hall.members().filter(m => m.role === 'bot' && !m.disabled).map(m => m.name) });
         }
         // 할 일 게시판(세라톡에서 이사한 가족방 것) — 이사 전엔 없음
         if (p === '/api/tasks') return send(200, hall ? { tasks: hall.store.listTasks(), members: hall.members().map(m => m.name) } : { tasks: null });
@@ -263,6 +274,13 @@ function createWeb(d) {
       case '/api/app-link': { const l = d.hall?.appLink?.(String(j.name || '')); if (!l) throw Object.assign(new Error(), { code: 'NO_APP_LINK' }); return { ok: true, ...l }; }
       case '/api/app-connect': { const l = d.hall?.appConnect?.(String(j.name || '')); if (!l) throw Object.assign(new Error(), { code: 'NO_APP_LINK' }); return { ok: true, ...l }; }
       case '/api/app-wake': { const r = d.hall?.appWakeSet?.(String(j.name || ''), typeof j.url === 'string' ? j.url : '', typeof j.secret === 'string' ? j.secret : ''); if (!r) throw Object.assign(new Error(), { code: 'NO_APP_LINK' }); return { ok: true, ...r }; }
+      case '/api/oauth/decide': { const o = d.hall?.oauth; if (!o) throw Object.assign(new Error(), { code: 'NO_APP_LINK' });
+        const allow = j.allow === true, member = allow ? String(j.member || '') : '';
+        if (allow && member && !d.hall.members().some(m => m.name === member && m.role === 'bot' && !m.disabled)) throw Object.assign(new Error(), { code: 'BAD_INPUT' });
+        try { o.decide(String(j.id || ''), { allow, member: member || undefined }); } catch (e) { throw Object.assign(new Error(), { code: e.code === 'member_required' ? 'OAUTH_MEMBER' : 'OAUTH_GONE' }); }
+        log(`앱 연결 ${allow ? '허락' : '거절'}${member ? ': ' + member : ''}`); return { ok: true }; }
+      case '/api/oauth/revoke': { const o = d.hall?.oauth; if (!o) throw Object.assign(new Error(), { code: 'NO_APP_LINK' });
+        try { o.revoke(String(j.id || '')); } catch { throw Object.assign(new Error(), { code: 'OAUTH_GONE' }); } log('앱 연결 끊음(OAuth)'); return { ok: true }; }
       case '/api/app-unlink': { const r = d.hall?.appUnlink?.(String(j.name || '')); if (!r) throw Object.assign(new Error(), { code: 'NO_APP_LINK' }); return { ok: true, ...r }; }
       // 🍨 웹투게더(1.8): 로그인용 창 열기 · 방장 브라우저 확장 열쇠(한 번만 보여 줌)·끊기
       case '/api/hand/login': { if (!hand) throw Object.assign(new Error(), { code: 'NONE' }); if (!hand.on()) throw Object.assign(new Error(), { code: 'PACK_OFF' }); await hand.openForLogin(typeof j.url === 'string' && j.url ? j.url : 'about:blank'); return { ok: true }; }
@@ -270,7 +288,7 @@ function createWeb(d) {
       case '/api/hand/ext-revoke': { const r = d.hall?.extRevoke?.(); if (!r) throw Object.assign(new Error(), { code: 'NO_APP_LINK' }); return { ok: true, ...r }; }
       case '/api/phones': return { ok: true, phones: d.hall?.phones?.list?.() || [] };
       case '/api/phone-revoke': { const n = d.hall?.phones?.revoke?.(j.id === 'all' ? 'all' : String(j.id || '')) || 0; return { ok: true, revoked: n }; }
-      case '/api/phone-link': { const l = d.hall?.phoneLink?.(); if (!l) throw Object.assign(new Error(), { code: 'NO_PHONE' }); return { ok: true, ...l }; }
+      case '/api/phone-link': { const l = d.hall?.phoneLink?.(); if (!l) throw Object.assign(new Error(), { code: 'NO_PHONE' }); return { ok: true, ...l, qr: require('./core/qr').svg(l.url, { label: '폰 연결 QR' }) }; }
       case '/api/stop': io.writeFileSync(stopFile, new Date().toISOString() + '\n'); dispatcher.sync(); log('화면에서 비상정지'); return { ok: true };
       case '/api/resume': try { io.unlinkSync(stopFile); } catch { /* 없음 */ } dispatcher.sync(); log('화면에서 다시 시작'); return { ok: true };
       case '/api/send': {
@@ -280,7 +298,9 @@ function createWeb(d) {
         if (room === 'seratalk') {
           if (!text || text.length > 8000) throw Object.assign(new Error(), { code: 'TEXT' });
           if (Array.isArray(j.files) && j.files.length) throw Object.assign(new Error(), { code: 'FILES_SERATALK' });
-          await channel.say(text); return { ok: true };
+          // 방금 보낸 글 번호를 같이 돌려준다(화면이 '그 글'에 딸린 답·일만 보게 — 교차 검토). 못 읽으면 번호 없이.
+          const sent = await channel.say(text, { replyTo: j.replyTo }), sid = Number((/#(\d{1,12})/.exec(String(sent || '')) || [])[1]);
+          return { ok: true, ...(Number.isSafeInteger(sid) && sid > 0 ? { id: sid } : {}) };
         }
         const m = rooms.say(room, text, { files: Array.isArray(j.files) ? j.files : [], replyTo: Number(j.replyTo) || undefined });
         return { ok: true, id: m.id };
