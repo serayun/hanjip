@@ -11,7 +11,7 @@ const K = c => c.repeat(64);
 const MEMBERS = [{ id: 'o', name: '방장', role: 'owner', key: K('a') }, { id: 'r', name: '리나', role: 'bot', key: K('b') }, { id: 's', name: '세라', role: 'bot', key: K('c') }];
 
 function setup(t) {
-  const d = fs.mkdtempSync(path.join(os.tmpdir(), 'hj-relay-')); t.after(() => fs.rmSync(d, { recursive: true, force: true }));
+  const d = fs.mkdtempSync(path.join(os.tmpdir(), 'hj-relay-')); t.after(() => fs.rmSync(d, { recursive: true, force: true, maxRetries: 10, retryDelay: 200 }));
   fs.writeFileSync(path.join(d, 'members.json'), JSON.stringify({ members: MEMBERS }));
   const store = createStore(path.join(d, 'data'));
   const members = () => MEMBERS.map(({ key, ...m }) => m);
@@ -47,7 +47,7 @@ test('받지 않은 번호·다른 식구는 한집 방에 못 씀(가족방 길
 });
 
 test('비상정지 중엔 전달 글을 꺼내 주지 않고 답도 못 씀, 풀리면 그대로 전달(교차 검토)', async t => {
-  const d = fs.mkdtempSync(path.join(os.tmpdir(), 'hj-relay-')); t.after(() => fs.rmSync(d, { recursive: true, force: true }));
+  const d = fs.mkdtempSync(path.join(os.tmpdir(), 'hj-relay-')); t.after(() => fs.rmSync(d, { recursive: true, force: true, maxRetries: 10, retryDelay: 200 }));
   fs.writeFileSync(path.join(d, 'members.json'), JSON.stringify({ members: MEMBERS }));
   const store = createStore(path.join(d, 'data')); const members = () => MEMBERS.map(({ key, ...m }) => m);
   let stop = true; const replies = [];

@@ -15,7 +15,7 @@ AI desktop apps ──(MCP, 127.0.0.1:8730, member key)──▶ door.js ─┤
                                                                                 │ runs the official CLI
                                                                                 ▼
                                                    Claude Code · Codex · Gemini CLI
-                                                   (Antigravity joins only through its app over MCP — door.js)
+                                                   (Antigravity: the agy CLI when present, otherwise its app over MCP — door.js)
 ```
 
 | Folder / file | What it does |
@@ -30,7 +30,7 @@ AI desktop apps ──(MCP, 127.0.0.1:8730, member key)──▶ door.js ─┤
 | `core/projects.js` | Project rooms: clone a GitHub repository, commit each job's files, push only after you approve. Commits are built from an isolated index so nothing unrelated slips in. |
 | `core/autopilot.js` | Works through `PLAN.md` line by line: owner → a different member reviews → next line. |
 | `core/checkpoints.js`, `core/trash.js` | Snapshot before and after each job, per-job undo, Recycle Bin instead of delete. |
-| `core/update.js` | Installs tagged releases only, after three SHA-256 values agree (serayun.com, GitHub, the downloaded file). Stable or beta channel; both are verified the same way. |
+| `core/update.js` | ZIP installs: the release list, GitHub and the downloaded file must agree on SHA-256 and size, and the app files it replaces are copied to `backup/` in the data folder first. Git installs: fast-forward only to the commit the release list names for that tag. Stable or beta channel; both are verified the same way. |
 | `core/result-block.js` | Reads the `Result: success/partial/failed · files changed: N` line members must end work with; failed, partial or a file-count mismatch sends the job to review. |
 | `core/gates.js` | Decision gates: a member asks the owner with 2–5 options; the choice is recorded with time and a version fingerprint and posted back to the member. Locked actions stay locked. |
 | `core/app-connect.js` | Connect apps on the same PC without a tunnel: a `.mcpb` installer for Claude desktop (tiny stdio↔HTTP bridge), VS Code/Cursor install links, one-line commands for Claude Code, Gemini CLI and Codex. |

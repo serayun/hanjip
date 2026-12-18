@@ -8,7 +8,7 @@ const tmp = fs.mkdtempSync(path.join(os.tmpdir(), 'permissions-synthetic-'));
 const root = path.join(tmp, 'allowed'), outside = path.join(tmp, 'outside');
 fs.mkdirSync(root); fs.mkdirSync(outside);
 const policy = { folders: [{ path: root, write: true }], commands: ['ffmpeg'], network: ['example.test'] };
-test.after(() => fs.rmSync(tmp, { recursive: true, force: true }));
+test.after(() => fs.rmSync(tmp, { recursive: true, force: true, maxRetries: 10, retryDelay: 200 }));
 
 test('empty, malformed and read-only grants fail closed', () => {
   for (const value of [undefined, null, {}, { folders: [], commands: [], network: [] },

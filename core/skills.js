@@ -28,10 +28,29 @@ function meta(text, file) {
   return { title: title.slice(0, 80), description: desc.slice(0, 240) };
 }
 
+// 12-11 스킬 20개 → 넷(교차 검토): 예전 이름으로 적용해 둔 것은 새 스킬로 이어 준다. 없어진 것(null)은 빠진다.
+const MOVED = {
+  'verify-before-done': 'basics', 'token-diet': 'basics', 'fact-checking': 'basics', handoff: 'basics', 'learn-from-mistakes': 'basics', planning: 'basics', faq: 'basics', 'team-work': 'basics',
+  debugging: 'coding', 'pr-and-review': 'coding', 'receiving-review': 'coding', 'finishing-branch': 'coding', 'windows-doubleclick': 'coding', 'llm-api-calls': 'coding',
+  'go-live-and-copy': 'channel-ops', 'lore-consistency': 'channel-ops', 'cloud-session': null, 'pc-file-delivery': null,
+};
+function renamed(apply, exists = () => false) {
+  const out = {};
+  for (const [id, who] of Object.entries(apply || {})) {
+    if (!Array.isArray(who)) continue;
+    const m = /^builtin:(.+)$/.exec(id), to = m && !exists(m[1]) && Object.prototype.hasOwnProperty.call(MOVED, m[1]) ? MOVED[m[1]] : undefined; // 그 이름 파일이 아직 있으면 그대로
+    if (to === null) continue;
+    const key = to ? `builtin:${to}` : id;
+    const all = [...new Set([...(out[key] || []), ...who.map(String)])];
+    out[key] = all.includes('*') ? ['*'] : all;
+  }
+  return out;
+}
+
 function createSkills({ root, local, io = fs, workers = () => [] } = {}) {
   const dirs = { builtin: path.join(root, 'skills'), local: path.join(local, 'skills') };
   const stateFile = path.join(local, 'skills.json');
-  const readState = () => { try { const s = JSON.parse(io.readFileSync(stateFile, 'utf8')); return s && typeof s.apply === 'object' ? s : { apply: {} }; } catch { return { apply: {} }; } };
+  const readState = () => { try { const s = JSON.parse(io.readFileSync(stateFile, 'utf8')); return s && typeof s.apply === 'object' ? { ...s, apply: renamed(s.apply, n => { try { return io.lstatSync(path.join(dirs.builtin, n + '.md')).isFile(); } catch { return false; } }) } : { apply: {} }; } catch { return { apply: {} }; } };
   const writeState = s => { io.mkdirSync(local, { recursive: true }); io.writeFileSync(stateFile + '.tmp', JSON.stringify(s, null, 1)); io.renameSync(stateFile + '.tmp', stateFile); };
   function fileOf(id) {
     const m = ID.exec(String(id || '')); if (!m) throw fail('SKILL_ID');
@@ -86,19 +105,38 @@ function createSkills({ root, local, io = fs, workers = () => [] } = {}) {
   }
   // 그 식구 안내 파일에 붙일 글(적용된 것만, 전체 60KB까지)
   // skip(title): 꺼진 플러그인의 스킬은 빼기(예: SNS 운영을 끄면 'SNS 한 번에'도 안 들어감)
-  function textFor(name, skip = () => false) {
+  // 가볍게 깨우기(기억 토대 2단계): compact면 COMPACT자보다 긴 스킬은 이름·한 줄 설명·전문 파일 위치만(전문은 한집이 작업 폴더 .hanjip/skills/에 둔다).
+  // 이번 글과 맞는 스킬은 app이 따로 통째로 싣는다. 짧은 스킬은 그대로.
+  const COMPACT = 1500;
+  const slugOf = id => String(id).replace(/^(builtin|local):/, '');
+  function applied(name, skip = () => false) {
+    const st = readState(); const out = [];
+    for (const [id, who] of Object.entries(st.apply)) {
+      if (!who.includes('*') && !who.includes(name)) continue;
+      let body; try { body = view(id); } catch { continue; }
+      let m; try { m = meta(body, id); } catch { continue; }
+      try { if (skip(m.title)) continue; } catch { /* 그대로 */ }
+      out.push({ id, slug: slugOf(id), title: m.title, description: m.description, text: body });
+    }
+    return out;
+  }
+  function bodiesFor(name, skip = () => false) { return applied(name, skip).filter(x => [...x.text].length > COMPACT); }
+  function textFor(name, skip = () => false, { compact = false } = {}) {
     const st = readState(); let out = '', total = 0;
     for (const [id, who] of Object.entries(st.apply)) {
       if (!who.includes('*') && !who.includes(name)) continue;
       let body; try { body = view(id); } catch { continue; }
       try { if (skip(meta(body, id).title)) continue; } catch { /* 그대로 */ }
-      const block = `\n## 적용된 스킬: ${meta(body, id).title}\n${body.replace(/^#\s+.*\n/, '')}\n`;
+      const m = meta(body, id);
+      const block = compact && [...body].length > COMPACT
+        ? `\n## 적용된 스킬: ${m.title} (요약)\n${m.description}\n- 전문: 작업 폴더의 .hanjip/skills/${slugOf(id)}.md — 이번 일이 이 스킬에 해당하면 일 시작 전에 먼저 읽어. 파일이 없으면 답에 "스킬 전문 없음"이라고 적어.\n`
+        : `\n## 적용된 스킬: ${m.title}\n${body.replace(/^#\s+.*\n/, '')}\n`;
       if (total + Buffer.byteLength(block) > MAX_TOTAL) { out += '\n(스킬이 많아 나머지는 생략 — 방장에게 알려 줘)\n'; break; }
       out += block; total += Buffer.byteLength(block);
     }
     return out;
   }
-  return Object.freeze({ list, view, apply, add, remove, textFor, dirs });
+  return Object.freeze({ list, view, apply, add, remove, textFor, bodiesFor, applied, dirs, COMPACT });
 }
 
 // 한집 확장(플러그인) 목록 — 상태는 정직하게(안 만든 건 "준비 중")

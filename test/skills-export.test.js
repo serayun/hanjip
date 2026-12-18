@@ -7,7 +7,7 @@ const { exportSkills, render, describe, main, MARK } = require('../pc/skills-exp
 
 function setup(t) {
   const root = fs.mkdtempSync(path.join(os.tmpdir(), 'hj-skx-')), to = fs.mkdtempSync(path.join(os.tmpdir(), 'hj-skx-to-'));
-  t.after(() => { fs.rmSync(root, { recursive: true, force: true }); fs.rmSync(to, { recursive: true, force: true }); });
+  t.after(() => { fs.rmSync(root, { recursive: true, force: true, maxRetries: 10, retryDelay: 200 }); fs.rmSync(to, { recursive: true, force: true, maxRetries: 10, retryDelay: 200 }); });
   fs.mkdirSync(path.join(root, 'skills'));
   fs.writeFileSync(path.join(root, 'skills', 'handoff.md'), '# 이어가기\r\n\r\n> 넘김 글.\r\n\r\n본문 H\r\n');
   fs.writeFileSync(path.join(root, 'skills', 'debugging.md'), '# 디버깅\n\n본문 D\n');
@@ -49,7 +49,7 @@ test('고른 것만 · 모르는 이름은 건너뜀 · 사람이 둔 같은 이
 // 교차 검토: 링크·정션을 따라 --to 밖에 쓰지 않고, 못 읽는 파일은 "없음"으로 치지 않음
 test('링크·정션은 따라가지 않음(--to 밖에 안 씀) · 못 읽는 기존 파일은 안 덮어씀', t => {
   const { root, to } = setup(t);
-  const outside = fs.mkdtempSync(path.join(os.tmpdir(), 'hj-skx-out-')); t.after(() => fs.rmSync(outside, { recursive: true, force: true }));
+  const outside = fs.mkdtempSync(path.join(os.tmpdir(), 'hj-skx-out-')); t.after(() => fs.rmSync(outside, { recursive: true, force: true, maxRetries: 10, retryDelay: 200 }));
   fs.symlinkSync(outside, path.join(to, '.agents'), process.platform === 'win32' ? 'junction' : 'dir');
   fs.mkdirSync(path.join(to, '.claude', 'skills', 'handoff'), { recursive: true });
   fs.symlinkSync(outside, path.join(to, '.claude', 'skills', 'debugging'), process.platform === 'win32' ? 'junction' : 'dir');
@@ -58,7 +58,7 @@ test('링크·정션은 따라가지 않음(--to 밖에 안 씀) · 못 읽는 �
   assert.equal(r.written.length, 1); assert.match(r.written[0], /\.claude[\\/]skills[\\/]handoff[\\/]SKILL\.md$/);
   assert.deepEqual(r.skipped.map(s => s.why), ['link', 'link', 'link']);
   // 읽기가 막힌 기존 파일: 가짜 io로 읽기만 실패시키면 쓰지 않아야 함
-  const to2 = fs.mkdtempSync(path.join(os.tmpdir(), 'hj-skx-ro-')); t.after(() => fs.rmSync(to2, { recursive: true, force: true }));
+  const to2 = fs.mkdtempSync(path.join(os.tmpdir(), 'hj-skx-ro-')); t.after(() => fs.rmSync(to2, { recursive: true, force: true, maxRetries: 10, retryDelay: 200 }));
   const f = path.join(to2, '.agents', 'skills', 'handoff', 'SKILL.md'); fs.mkdirSync(path.dirname(f), { recursive: true }); fs.writeFileSync(f, '사람 것');
   const io = { ...fs, readFileSync: (p, ...a) => { if (p === f) throw Object.assign(new Error('EACCES'), { code: 'EACCES' }); return fs.readFileSync(p, ...a); } };
   const r2 = exportSkills({ root, to: to2, only: ['handoff'], io });
@@ -70,7 +70,7 @@ test('하드링크로 이어진 사본은 건너뜀 · 고칠 때 있던 파일 
   const { root, to } = setup(t);
   exportSkills({ root, to, only: ['handoff'] });
   const f = path.join(to, '.agents', 'skills', 'handoff', 'SKILL.md');
-  const outside = fs.mkdtempSync(path.join(os.tmpdir(), 'hj-skx-hl-')); t.after(() => fs.rmSync(outside, { recursive: true, force: true }));
+  const outside = fs.mkdtempSync(path.join(os.tmpdir(), 'hj-skx-hl-')); t.after(() => fs.rmSync(outside, { recursive: true, force: true, maxRetries: 10, retryDelay: 200 }));
   const twin = path.join(outside, 'twin.md'); fs.linkSync(f, twin);
   const before = fs.readFileSync(twin, 'utf8');
   const g = path.join(to, '.claude', 'skills', 'handoff', 'SKILL.md'), ino = fs.statSync(g).ino;
@@ -92,10 +92,10 @@ test('폴더가 없거나 상대 경로면 거절, 명령줄은 사용법·결�
   assert.equal(main(['--to', path.join(to, 'none')], { out: s => lines.push(s), root }), 1);
 });
 
-test('진짜 한집 skills/: 전부 내보내지고 handoff가 들어 있음', t => {
-  const to = fs.mkdtempSync(path.join(os.tmpdir(), 'hj-skx-real-')); t.after(() => fs.rmSync(to, { recursive: true, force: true }));
+test('진짜 한집 skills/: 전부 내보내지고 기본 습관(넘김 글 포함)이 들어 있음', t => {
+  const to = fs.mkdtempSync(path.join(os.tmpdir(), 'hj-skx-real-')); t.after(() => fs.rmSync(to, { recursive: true, force: true, maxRetries: 10, retryDelay: 200 }));
   const r = exportSkills({ to });
-  assert.equal(r.skipped.length, 0); assert.ok(r.written.length >= 12);
-  const s = fs.readFileSync(path.join(to, '.agents', 'skills', 'handoff', 'SKILL.md'), 'utf8');
-  assert.match(s, /^---\nname: handoff\ndescription: "이어가기\(넘김 글\) — /); assert.ok(s.includes('## 넘김 글'));
+  assert.equal(r.skipped.length, 0); assert.ok(r.written.length >= 4);
+  const s = fs.readFileSync(path.join(to, '.agents', 'skills', 'basics', 'SKILL.md'), 'utf8');
+  assert.match(s, /^---\nname: basics\ndescription: "기본 습관 — /); assert.ok(s.includes('**넘김 글:**'));
 });

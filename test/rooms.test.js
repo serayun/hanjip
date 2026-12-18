@@ -8,7 +8,7 @@ const { startHanjip } = require('../app');
 const { createFakeSeratalk } = require('./fake-seratalk');
 
 // keep=true: 지우기를 부른 쪽이 맡는다(한집을 끈 뒤에 지워야 윈도에서 열린 기억 파일 때문에 못 지우는 일이 없다)
-const tmp = (t, keep = false) => { const d = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), 'rooms-'))); if (!keep) t.after(() => fs.rmSync(d, { recursive: true, force: true })); return d; };
+const tmp = (t, keep = false) => { const d = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), 'rooms-'))); if (!keep) t.after(() => fs.rmSync(d, { recursive: true, force: true, maxRetries: 10, retryDelay: 200 })); return d; };
 async function until(check, ms = 8000) { const end = Date.now() + ms; while (!(await check())) { if (Date.now() > end) throw new Error('timeout'); await new Promise(r => setTimeout(r, 20)); } }
 
 test('한집 방: 1:1은 그 식구를 부르고, 채팅방은 @만, 글 번호는 10억부터, 식구 글은 부름 아님', t => {
@@ -146,7 +146,7 @@ test('권한 단계 조심: 파일을 바꾸면 성공해도 늘 리뷰로', asy
   const app = startHanjip({ local, listen: false, log: () => {} });
   await new Promise(r => app.server.listen(0, '127.0.0.1', r));
   const port = app.server.address().port;
-  t.after(async () => { app.stop(); await st.close(); fs.rmSync(dir, { recursive: true, force: true }); });   // 끈 뒤에 지움(윈도)
+  t.after(async () => { app.stop(); await st.close(); fs.rmSync(dir, { recursive: true, force: true, maxRetries: 10, retryDelay: 200 }); });   // 끈 뒤에 지움(윈도)
   const req = (p, { method = 'GET', body, token = app.token } = {}) => new Promise((resolve, reject) => {
     const r = http.request({ host: '127.0.0.1', port, path: p, method, headers: { host: `127.0.0.1:${port}`, ...(token ? { 'x-hanjip-token': token } : {}) } }, res => {
       const chunks = []; res.on('data', c => chunks.push(c)); res.on('end', () => { const b = Buffer.concat(chunks); let j; try { j = JSON.parse(b); } catch { j = null; } resolve({ status: res.statusCode, json: j, type: res.headers['content-type'] }); });
@@ -172,7 +172,7 @@ test('화면: 새 방 → @디아 → 진짜 디아 일 → 그 방에 답장, �
   const app = startHanjip({ local, listen: false, log: () => {} });
   await new Promise(r => app.server.listen(0, '127.0.0.1', r));
   const port = app.server.address().port;
-  t.after(async () => { app.stop(); await st.close(); fs.rmSync(dir, { recursive: true, force: true }); });   // 끈 뒤에 지움(윈도)
+  t.after(async () => { app.stop(); await st.close(); fs.rmSync(dir, { recursive: true, force: true, maxRetries: 10, retryDelay: 200 }); });   // 끈 뒤에 지움(윈도)
   const req = (p, { method = 'GET', body, token = app.token } = {}) => new Promise((resolve, reject) => {
     const r = http.request({ host: '127.0.0.1', port, path: p, method, headers: { host: `127.0.0.1:${port}`, ...(token ? { 'x-hanjip-token': token } : {}) } }, res => {
       const chunks = []; res.on('data', c => chunks.push(c)); res.on('end', () => { const b = Buffer.concat(chunks); let j; try { j = JSON.parse(b); } catch { j = null; } resolve({ status: res.statusCode, json: j, type: res.headers['content-type'] }); });
@@ -221,7 +221,7 @@ test('화면: 새 방 → @디아 → 진짜 디아 일 → 그 방에 답장, �
   const ng = (await req('/api/rooms/create', { method: 'POST', body: { kind: 'project', name: '깃없이', noGit: true, repo: 'a/b' } })).json.room;
   assert.equal(ng.repo, undefined); assert.ok(fs.existsSync(ng.folder));
   // 스킬·확장: 목록 → 적용 → 내 스킬 추가(열쇠 필요)
-  const sk = (await req('/api/skills')).json; assert.ok(sk.skills.length >= 6 && sk.plugins.length > 0);
+  const sk = (await req('/api/skills')).json; assert.ok(sk.skills.length >= 2 && sk.plugins.length > 0);
   assert.equal((await req('/api/skills/apply', { method: 'POST', body: { id: sk.skills[0].id, members: ['디아'] } })).json.applied[0], '디아');
   assert.equal((await req('/api/skills/add', { method: 'POST', body: { name: '내것', text: '# 내것\n\n> 설명\n' } })).json.id, 'local:내것');
   assert.match((await req('/api/skills/view?id=' + encodeURIComponent('local:내것'))).json.text, /설명/);
@@ -257,4 +257,18 @@ test('공개판 방장 이름: 식구 안내와 가족방 규칙은 설정된 �
   assert.match(rulesFor('나'), /나/);
   const src = require('node:fs').readFileSync(require('node:path').join(__dirname, '..', 'core', 'workers', 'cli-agent.js'), 'utf8');
   assert.match(src, /@\$\{owner\}/);
+});
+
+test('공통 지침(12-12): 두 길이 같은 글 — check_in은 전부, 한집이 깨우는 몸은 도구·모임 줄만 뺀 같은 번호의 줄. 11줄을 넘지 않음', () => {
+  let house = null; try { house = require('../hall/house-rules'); } catch { house = null; }
+  const { sharedRulesFor } = require('../hall/tools');
+  if (!house) { assert.equal(sharedRulesFor('나'), '', '공개판은 안내 파일만'); return; }
+  const all = house('방장'), shared = house.shared('방장');
+  assert.ok(all.length <= 11, '줄을 늘리지 않는다');
+  all.forEach((l, i) => assert.ok(l.startsWith(`${i + 1}. `), l.slice(0, 20)));
+  for (const l of shared) assert.ok(all.includes(l), '깨우는 몸의 줄은 전부 check_in에도 있음');
+  assert.equal(shared.some(l => /add_task|모임은 하루/.test(l)), false, '도구·모임 줄은 깨우는 몸에게 안 감');
+  assert.match(shared.join('\n'), /남의 것을 가져오는 것을 두려워하지 않는다/);
+  assert.match(shared.join('\n'), /새 프로젝트를 시작할 때는 먼저 비슷한 실제 결과물/);
+  assert.equal(sharedRulesFor('방장'), shared.join('\n'));
 });

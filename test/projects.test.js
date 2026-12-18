@@ -12,7 +12,7 @@ const git = (cwd, ...a) => execFileSync('git', ['-c', 'user.name=t', '-c', 'user
 // 윈도 Git(core.autocrlf)은 받아 온 PLAN.md를 CRLF로 꺼냄 — 내용 비교는 줄끝을 맞춰서
 const rdPlan = folder => fs.readFileSync(path.join(folder, 'PLAN.md'), 'utf8').replace(/\r\n/g, '\n');
 function remote(t) {
-  const d = fs.mkdtempSync(path.join(os.tmpdir(), 'hj-pj-')); t.after(() => fs.rmSync(d, { recursive: true, force: true }));
+  const d = fs.mkdtempSync(path.join(os.tmpdir(), 'hj-pj-')); t.after(() => fs.rmSync(d, { recursive: true, force: true, maxRetries: 10, retryDelay: 200 }));
   const bare = path.join(d, 'remote.git'); git(d, 'init', '-q', '--bare', '-b', 'main', bare);
   const seed = path.join(d, 'seed'); git(d, 'clone', '-q', bare, seed);
   fs.writeFileSync(path.join(seed, 'README.md'), '# 제니\n'); fs.writeFileSync(path.join(seed, '.gitignore'), 'secret.txt\n비밀.txt\n');
@@ -85,7 +85,7 @@ test('연결 실패: 없는 저장소면 REPO_CLONE, 반쯤 만든 폴더는 정
 });
 
 test('진행 단계: 끝난 수 ÷ 전체 = 퍼센트, 이상한 파일은 무시', t => {
-  const d = fs.mkdtempSync(path.join(os.tmpdir(), 'hj-pg-')); t.after(() => fs.rmSync(d, { recursive: true, force: true }));
+  const d = fs.mkdtempSync(path.join(os.tmpdir(), 'hj-pg-')); t.after(() => fs.rmSync(d, { recursive: true, force: true, maxRetries: 10, retryDelay: 200 }));
   const pj = createProjects({});
   assert.equal(pj.progress(d), null);
   fs.mkdirSync(path.join(d, '.hanjip'));
@@ -145,7 +145,7 @@ test('같은 프로젝트는 한 번에 한 명, 다른 방은 동시에', async
 
 test('프로젝트 방: GitHub 받는 중엔 일 못 시킴, 연결되면 linked(folder)=true', t => {
   const { createLocalChannel } = require('../channels/local');
-  const d = fs.mkdtempSync(path.join(os.tmpdir(), 'hj-room-')); t.after(() => fs.rmSync(d, { recursive: true, force: true }));
+  const d = fs.mkdtempSync(path.join(os.tmpdir(), 'hj-room-')); t.after(() => fs.rmSync(d, { recursive: true, force: true, maxRetries: 10, retryDelay: 200 }));
   const calls = [];
   const rooms = createLocalChannel({ dir: path.join(d, 'data'), owner: '방장', workers: () => ['디아'], workRoot: path.join(d, 'work'), onCall: (n, id) => calls.push([n, id]) });
   const r = rooms.create({ kind: 'project', name: '제니 3화', repo: parseRepo('serayun/jenny') });
@@ -164,7 +164,7 @@ test('프로젝트 방: GitHub 받는 중엔 일 못 시킴, 연결되면 linked
 
 test('방 설정: 설명·지침·알림, 지우기는 보관함으로(영구 삭제 아님)', t => {
   const { createLocalChannel } = require('../channels/local');
-  const d = fs.mkdtempSync(path.join(os.tmpdir(), 'hj-rs-')); t.after(() => fs.rmSync(d, { recursive: true, force: true }));
+  const d = fs.mkdtempSync(path.join(os.tmpdir(), 'hj-rs-')); t.after(() => fs.rmSync(d, { recursive: true, force: true, maxRetries: 10, retryDelay: 200 }));
   const rooms = createLocalChannel({ dir: path.join(d, 'data'), owner: '방장', workers: () => ['디아'], workRoot: path.join(d, 'work') });
   const r = rooms.create({ kind: 'chat', name: 'SNS' });
   const m = rooms.say(r.id, '@디아 아이디어 3개');
@@ -188,7 +188,7 @@ test('방 설정: 설명·지침·알림, 지우기는 보관함으로(영구 �
 
 test('휴지통: 프로젝트 폴더 안쪽만, 윈도에서만(다른 곳은 거절)', async t => {
   const { createTrash } = require('../core/trash');
-  const d = fs.mkdtempSync(path.join(os.tmpdir(), 'hj-tr-')); t.after(() => fs.rmSync(d, { recursive: true, force: true }));
+  const d = fs.mkdtempSync(path.join(os.tmpdir(), 'hj-tr-')); t.after(() => fs.rmSync(d, { recursive: true, force: true, maxRetries: 10, retryDelay: 200 }));
   const root = path.join(d, 'projects'), f = path.join(root, 'a-123456'); fs.mkdirSync(f, { recursive: true });
   const calls = [];
   const trash = createTrash({ platform: 'win32', env: { SystemRoot: 'C:\\Windows' }, run: (cmd, args, opts, cb) => { calls.push([cmd, args, opts.env.HANJIP_TRASH_PATH, opts.shell]); cb(null); } });
@@ -205,7 +205,7 @@ test('휴지통: 프로젝트 폴더 안쪽만, 윈도에서만(다른 곳은 �
 });
 
 test('나중에 연결: 파일 있는 폴더 + 빈 저장소 → 처음 올리기, 옛 증거 .git은 따로 옮김', async t => {
-  const d = fs.mkdtempSync(path.join(os.tmpdir(), 'hj-lx-')); t.after(() => fs.rmSync(d, { recursive: true, force: true }));
+  const d = fs.mkdtempSync(path.join(os.tmpdir(), 'hj-lx-')); t.after(() => fs.rmSync(d, { recursive: true, force: true, maxRetries: 10, retryDelay: 200 }));
   const bare = path.join(d, 'empty.git'); git(d, 'init', '-q', '--bare', '-b', 'main', bare);
   const folder = path.join(d, 'projects', 'p-1');
   fs.mkdirSync(folder, { recursive: true }); fs.writeFileSync(path.join(folder, '대본.md'), '1화');
@@ -226,7 +226,7 @@ test('나중에 연결: 파일 있는 폴더 + 빈 저장소 → 처음 올리�
 
 test('프로젝트 대화방: 폴더·지침은 프로젝트 것, 최근 글은 그 대화방 것만(상한)', t => {
   const { createLocalChannel } = require('../channels/local');
-  const d = fs.mkdtempSync(path.join(os.tmpdir(), 'hj-th-')); t.after(() => fs.rmSync(d, { recursive: true, force: true }));
+  const d = fs.mkdtempSync(path.join(os.tmpdir(), 'hj-th-')); t.after(() => fs.rmSync(d, { recursive: true, force: true, maxRetries: 10, retryDelay: 200 }));
   const rooms = createLocalChannel({ dir: path.join(d, 'data'), owner: '방장', workers: () => ['디아'], workRoot: path.join(d, 'work') });
   const p = rooms.create({ kind: 'project', name: '제니' });
   rooms.update(p.id, { instructions: '존댓말' });

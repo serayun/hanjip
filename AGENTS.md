@@ -45,7 +45,7 @@ A safe first change that shows the whole loop:
 
 ## Things that bite
 
-- Hanjip watches its settings file and restarts itself when it changes. Do not edit `HanjipData/hanjip.json` while a job is running.
+- Hanjip does not watch its settings file. Change settings in the window (Settings → Save and restart); if you edit `HanjipData/hanjip.json` by hand, restart Hanjip yourself (`node pc/process.cjs stop`, then `start`). Do not edit it while a job is running.
 - Project folders: one member works in a folder at a time, and each job is snapshotted before and after. Do not bypass `core/checkpoints.js`.
 - `core/gate.js` (who may open the page) and `shared/secret-guard.js` (finding keys before they are stored or sent) are safety code. Change them only when asked to, and keep their tests passing.
 - Members run with the owner's user permissions. Hanjip is not a sandbox; do not describe it as one.

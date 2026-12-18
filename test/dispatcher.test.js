@@ -14,7 +14,7 @@ const complete = { startSha: 'a1', endSha: 'b2', changedFiles: ['hello.txt'], co
 
 function setup(t, options = {}) {
   const dir = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), 'dispatch-')));
-  t.after(() => fs.rmSync(dir, { recursive: true, force: true }));
+  t.after(() => fs.rmSync(dir, { recursive: true, force: true, maxRetries: 10, retryDelay: 200 }));
   const workRoot = path.join(dir, 'work'); fs.mkdirSync(workRoot);
   const queue = createQueue(path.join(dir, 'data'), () => people, { warn: () => {} });
   const posts = [], errors = [];
@@ -234,7 +234,7 @@ test('end to end: mediated worker writes inside the job folder through the synth
 
 test('mediated worker refuses cage messages, empty text and folders outside permission', async t => {
   const dir = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), 'mw-')));
-  t.after(() => fs.rmSync(dir, { recursive: true, force: true }));
+  t.after(() => fs.rmSync(dir, { recursive: true, force: true, maxRetries: 10, retryDelay: 200 }));
   const permissions = createPermissions({ folders: [{ path: dir, write: true }] }, { platform: 'linux' });
   const messages = { 1: { text: 'hi', room: 'cage' }, 2: { text: '  ' }, 3: { text: 'ok' } };
   const worker = createMediatedWorker({ permissions, chat: {}, readMessage: id => messages[id], runLoop: async () => ({ text: '' }) });
@@ -289,7 +289,7 @@ test('pause → resume runs the job again (no stuck running row), also when resu
 
 test('restart: a saved running row is parked as paused, never re-run until the owner resumes it', async t => {
   const dir = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), 'dispatch-restart-')));
-  t.after(() => fs.rmSync(dir, { recursive: true, force: true }));
+  t.after(() => fs.rmSync(dir, { recursive: true, force: true, maxRetries: 10, retryDelay: 200 }));
   const workRoot = path.join(dir, 'work'); fs.mkdirSync(workRoot);
   const q1 = createQueue(path.join(dir, 'q'), () => people, { warn: () => {} });
   const row = q1.add(people[1], { title: '세라톡 #7', assignee: '디아', folder: path.join(workRoot, 'job-7') });
@@ -322,6 +322,23 @@ test('봇 부름: 연결기가 확인한 봇 부름(allowBot)만 일이 되고, 
   const s2 = setup(t, { messages: { 10: { from: '디아', to: [], mentions: ['세라'], botCall: true } },
     dispatcher: { workers: { 세라: worker }, requireDirect: true, ownerOnly: true, allowBot: () => { throw new Error('x'); } } });
   assert.equal(s2.dispatcher.wake('세라', 10), false, '판단 오류면 막음');
+});
+
+test('모임 진행자(chairFor): 열린 모임의 @ 없는 방장 글은 진행자만 깨우고, 다른 식구·판단 오류는 원래대로', async t => {
+  const ran = [];
+  const worker = name => async job => { ran.push(name + job.messageId); fs.mkdirSync(job.folder); return { summary: '답', evidence: complete }; };
+  const s = setup(t, { messages: { 20: { from: '방장', to: [], mentions: [] } },
+    dispatcher: { workers: { 디아: worker('디아'), 세라: worker('세라') }, requireDirect: true, ownerOnly: true, chairFor: id => (id === 20 ? '디아' : null) } });
+  assert.equal(s.dispatcher.wake('세라', 20), false, '진행자가 아닌 식구');
+  assert.equal(s.dispatcher.wake('디아', 20), true);
+  await until(() => s.posts.length === 1);
+  assert.deepEqual(ran, ['디아20']);
+  const s2 = setup(t, { messages: { 21: { from: '방장', to: [], mentions: [] } },
+    dispatcher: { workers: { 디아: worker('디아') }, requireDirect: true, ownerOnly: true, chairFor: () => { throw new Error('x'); } } });
+  assert.equal(s2.dispatcher.wake('디아', 21), false, '판단 오류면 원래대로');
+  const s3 = setup(t, { messages: { 22: { from: '세라', to: [], mentions: [] } },
+    dispatcher: { workers: { 디아: worker('디아') }, requireDirect: true, ownerOnly: true, chairFor: () => '디아' } });
+  assert.equal(s3.dispatcher.wake('디아', 22), false, '방장 글이 아니면(ownerOnly) 진행자도 안 깨움');
 });
 
 test('한 글로 둘을 부르면 각자 다른 작업 폴더', async t => {
@@ -461,4 +478,24 @@ test('방장이 직접 부른 일은 10분 창 상한 없음("플랜으로 하�
   assert.equal(ok, 6, '방장 부름 여섯 번 다 받음');
   await until(() => s.posts.filter(p => !/^⏸/.test(p.text)).length === 6);
   assert.ok(!s.posts.some(p => /너무 자주/.test(p.text)));
+});
+
+test('끝난 까닭(12-12): 한집이 일마다 end를 적는다 — 끝남·증거 확인·멤버가 일부라 적음·프로그램 사고·오류로 멈춤·시간 제한', async t => {
+  const worker = async ({ messageId, signal }) => {
+    if (messageId === 7) return { summary: '만들었어!', evidence: complete };
+    if (messageId === 8) return { summary: '시험 통과했어', evidence: { changedFiles: [] } };
+    if (messageId === 9) return { summary: 'ok', evidence: { ...complete, review: true } };
+    if (messageId === 10) throw Object.assign(new Error('x'), { code: 'PROVIDER_HTTP' });
+    if (messageId === 12) return new Promise((_, reject) => signal.addEventListener('abort', () => reject(Object.assign(new Error(), { code: 'PROVIDER_CANCELLED' }))));
+    return { summary: '반만 했어\n\n결과: 일부 · 한 일: 하나 · 남은 것: 둘 · 바뀐 파일: 0', evidence: complete };
+  };
+  const by = {};
+  for (const ids of [[7, 8, 9], [10, 11, 12]]) {   // 10분 창에 일감 3번까지라 둘로 나눔
+    const s = setup(t, { dispatcher: { timeoutFor: row => (/#12$/.test(row.title) ? 30 : 0), workers: { 디아: worker } } });
+    for (const id of ids) s.dispatcher.wake('디아', id);
+    await until(() => s.posts.length === 3);
+    for (const r of s.rows()) by[Number(r.title.replace(/\D/g, ''))] = r.end;
+  }
+  assert.equal(by[7], 'done'); assert.equal(by[8], 'evidence'); assert.equal(by[9], 'incident'); assert.equal(by[10], 'failed'); assert.equal(by[12], 'timeout');
+  assert.ok(['result', 'evidence'].includes(by[11]), '멤버가 일부라고 적은 일은 끝남이 아님: ' + by[11]);
 });

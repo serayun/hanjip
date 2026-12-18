@@ -8,7 +8,7 @@ const { createJobView } = require('../core/jobview');
 test('연결된 프로젝트: 검토 diff는 올라갈 커밋(부모와 차이)', t => {
   const { execFileSync } = require('node:child_process');
   const d = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), 'jvl-')));
-  t.after(() => fs.rmSync(d, { recursive: true, force: true }));
+  t.after(() => fs.rmSync(d, { recursive: true, force: true, maxRetries: 10, retryDelay: 200 }));
   const g = (...a) => execFileSync('git', ['-c', 'user.name=t', '-c', 'user.email=t@t', ...a], { cwd: d, encoding: 'utf8' }).trim();
   g('init', '-q'); fs.writeFileSync(path.join(d, 'a.txt'), 'one\n'); g('add', '.'); g('commit', '-qm', 'base');
   fs.writeFileSync(path.join(d, 'a.txt'), 'two\n'); g('commit', '-qam', 'job');

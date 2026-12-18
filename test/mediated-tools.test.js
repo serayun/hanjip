@@ -9,7 +9,7 @@ function fixture(t, extra = {}) {
   fs.mkdirSync(root); fs.mkdirSync(path.join(root, 'sub')); fs.writeFileSync(path.join(root, 'hello.txt'), '안녕 🌲');
   const permissions = createPermissions({ folders: [{ path: root, write: true }] });
   const tools = createMediatedTools({ workRoot: root, permissions, ...extra });
-  t.after(() => { tools.close(); fs.rmSync(temp, { recursive: true, force: true }); });
+  t.after(() => { tools.close(); fs.rmSync(temp, { recursive: true, force: true, maxRetries: 10, retryDelay: 200 }); });
   return { temp, root, permissions, tools, call: tools.executeTool };
 }
 test('three tools use A3, write atomically, record host evidence, release cooperative lock', t => {

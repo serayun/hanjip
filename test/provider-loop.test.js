@@ -207,14 +207,15 @@ test('PROVIDER_HTTP carries status and a safe error name only', async t => {
 });
 
 // 일꾼 #934: OpenAI가 400 @reasoning_effort로 거절하면 reasoning_effort:none으로 한 번만 다시
-test('OpenAI 400 @reasoning_effort → reasoning_effort none으로 한 번 다시, 두 번째도 거절이면 멈춤', async t => {
+test('OpenAI 400 @reasoning_effort → none·minimal·low로 한 번씩 다시(1.12.4), 다 거절이면 멈춤', async t => {
   const f = await fixture(t, (res, n) => n === 1 ? (res.writeHead(400, {}), res.end(JSON.stringify({ error: { type: 'invalid_request_error', param: 'reasoning_effort' } }))) : send(res, answer('ok')));
   const r = await runChatLoop({ ...f.options, provider: 'openai' });
   assert.ok(r); assert.equal(f.requests.length, 2);
   assert.equal('reasoning_effort' in f.requests[0].body, false); assert.equal(f.requests[1].body.reasoning_effort, 'none');
   const g = await fixture(t, res => { res.writeHead(400, {}); res.end(JSON.stringify({ error: { type: 'invalid_request_error', param: 'reasoning_effort' } })); });
   const e = await runChatLoop({ ...g.options, provider: 'openai' }).then(() => null, x => x);
-  assert.equal(e.code, 'PROVIDER_HTTP'); assert.equal(g.requests.length, 2);
+  assert.equal(e.code, 'PROVIDER_HTTP'); assert.equal(g.requests.length, 4);
+  assert.deepStrictEqual(g.requests.map(q => q.body.reasoning_effort), [undefined, 'none', 'minimal', 'low']);
   const h = await fixture(t, res => { res.writeHead(400, {}); res.end(JSON.stringify({ error: { type: 'invalid_request_error', param: 'reasoning_effort' } })); });
   await runChatLoop({ ...h.options, provider: 'venice' }).then(() => null, x => x);
   assert.equal(h.requests.length, 1, '다른 회사는 다시 안 함');

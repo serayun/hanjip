@@ -7,7 +7,7 @@ const other = { id: 'other', name: 'Other', role: 'bot' }, guest = { id: 'guest'
 const members = [owner, bot, other, guest];
 function fixture(t) {
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'queue-test-'));
-  t.after(() => fs.rmSync(dir, { recursive: true, force: true }));
+  t.after(() => fs.rmSync(dir, { recursive: true, force: true, maxRetries: 10, retryDelay: 200 }));
   return { dir, queue: createQueue(dir, () => members, { now: () => 1000 }) };
 }
 const add = queue => queue.add(bot, { title: 'Synthetic job', assignee: bot.name, folder: 'synthetic-work' });

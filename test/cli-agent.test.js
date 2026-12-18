@@ -8,7 +8,7 @@ const FAKE = path.join(__dirname, 'fake-cli.js');
 const DANGER = /dangerously|skip-permissions|bypass|danger-full-access|full-auto|yolo/i;
 function setup(t, kind, name, text) {
   const dir = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), 'cli-')));
-  t.after(() => fs.rmSync(dir, { recursive: true, force: true }));
+  t.after(() => fs.rmSync(dir, { recursive: true, force: true, maxRetries: 10, retryDelay: 200 }));
   const tmp = path.join(dir, 'tmp'); fs.mkdirSync(tmp);
   const folder = path.join(dir, 'job-3');
   const run = createCliWorker({ kind, name, exe: FAKE, evidence: createGitEvidence(), tmpDir: tmp, policyDir: path.join(dir, 'local'),
@@ -58,7 +58,7 @@ test('지니(Gemini CLI): -p는 고정 안내만, 쓰기 자동 승인·관리�
   assert.match(fs.readFileSync(path.join(s.folder, 'GEMINI.md'), 'utf8'), /너는 지니\(Gemini\)/);
   const logs = [];
   const dir2 = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), 'cli-')));
-  t.after(() => fs.rmSync(dir2, { recursive: true, force: true }));
+  t.after(() => fs.rmSync(dir2, { recursive: true, force: true, maxRetries: 10, retryDelay: 200 }));
   const b = createCliWorker({ kind: 'gemini-cli', name: '지니', exe: FAKE, evidence: createGitEvidence(), tmpDir: dir2, log: l => logs.push(l),
     readMessage: () => ({ from: '방장', text: '실패해 봐' }) });
   assert.equal((await b({ messageId: 3, folder: path.join(dir2, 'job'), signal: new AbortController().signal })).evidence.review, true);
@@ -75,7 +75,7 @@ test('설정: 모르는 종류·상대 경로·윈도 .cmd는 거절', () => {
 
 test('찾기: npm 전역 패키지의 bin(.js)을 package.json에서, 없으면 null', t => {
   const dir = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), 'find-')));
-  t.after(() => fs.rmSync(dir, { recursive: true, force: true }));
+  t.after(() => fs.rmSync(dir, { recursive: true, force: true, maxRetries: 10, retryDelay: 200 }));
   const pkg = path.join(dir, 'npm', 'node_modules', '@openai', 'codex');
   fs.mkdirSync(path.join(pkg, 'bin'), { recursive: true });
   fs.writeFileSync(path.join(pkg, 'package.json'), JSON.stringify({ bin: { codex: 'bin/codex.js' } }));
@@ -113,7 +113,7 @@ test('지니(Antigravity): 일반 계정 길(ADC·클라우드 변수 뺌), 요�
 
 test('#38 무인 실행 옵션: --help에 보이면 붙이고, 없으면(옛 버전) 안 붙임', async t => {
   for (const [help, want] of [['  --permission-prompts <mode>  ...', true], ['old help', false]]) {
-    const d = fs.mkdtempSync(path.join(os.tmpdir(), 'hj-opt-')); t.after(() => fs.rmSync(d, { recursive: true, force: true }));
+    const d = fs.mkdtempSync(path.join(os.tmpdir(), 'hj-opt-')); t.after(() => fs.rmSync(d, { recursive: true, force: true, maxRetries: 10, retryDelay: 200 }));
     let seen = null; const { spawn } = require('node:child_process');
     const run = createCliWorker({ kind: 'claude-code', name: '디아', exe: path.join(__dirname, 'fake-claude.js'), evidence: createGitEvidence(), tmpDir: d,
       readMessage: () => ({ from: '방장', text: 'hello.txt에 안녕 윤아 써 줘' }), probe: () => help,
@@ -125,7 +125,7 @@ test('#38 무인 실행 옵션: --help에 보이면 붙이고, 없으면(옛 버
 });
 
 test('#38 실패인데 글이 있으면 정상 답처럼 안 보이게 ⚠ 표시 + 확인 필요', async t => {
-  const d = fs.mkdtempSync(path.join(os.tmpdir(), 'hj-fail-')); t.after(() => fs.rmSync(d, { recursive: true, force: true }));
+  const d = fs.mkdtempSync(path.join(os.tmpdir(), 'hj-fail-')); t.after(() => fs.rmSync(d, { recursive: true, force: true, maxRetries: 10, retryDelay: 200 }));
   const run = createCliWorker({ kind: 'claude-code', name: '디아', exe: path.join(__dirname, 'fake-claude.js'), evidence: createGitEvidence(), tmpDir: d,
     readMessage: () => ({ from: '방장', text: '실패해 봐' }), probe: () => '' });
   const r = await run({ messageId: 1, folder: path.join(d, 'job'), signal: new AbortController().signal });
@@ -133,7 +133,7 @@ test('#38 실패인데 글이 있으면 정상 답처럼 안 보이게 ⚠ 표�
 });
 
 test('로그인 안 된 프로그램: 원문(Not logged in) 대신 할 일 안내 + 확인 필요', async t => {
-  const d = fs.mkdtempSync(path.join(os.tmpdir(), 'hj-login-')); t.after(() => fs.rmSync(d, { recursive: true, force: true }));
+  const d = fs.mkdtempSync(path.join(os.tmpdir(), 'hj-login-')); t.after(() => fs.rmSync(d, { recursive: true, force: true, maxRetries: 10, retryDelay: 200 }));
   const run = createCliWorker({ kind: 'claude-code', name: '디아', exe: path.join(__dirname, 'fake-claude.js'), evidence: createGitEvidence(), tmpDir: d,
     readMessage: () => ({ from: '방장', text: '로그인 안 됨' }), probe: () => '' });
   const r = await run({ messageId: 1, folder: path.join(d, 'job'), signal: new AbortController().signal });
@@ -142,7 +142,7 @@ test('로그인 안 된 프로그램: 원문(Not logged in) 대신 할 일 안�
 });
 
 test('#40 실패 답이 \'(\'로 시작해도 ⚠ 표시(대체 안내만 예외)', async t => {
-  const d = fs.mkdtempSync(path.join(os.tmpdir(), 'hj-fail2-')); t.after(() => fs.rmSync(d, { recursive: true, force: true }));
+  const d = fs.mkdtempSync(path.join(os.tmpdir(), 'hj-fail2-')); t.after(() => fs.rmSync(d, { recursive: true, force: true, maxRetries: 10, retryDelay: 200 }));
   const run = createCliWorker({ kind: 'claude-code', name: '디아', exe: path.join(__dirname, 'fake-claude.js'), evidence: createGitEvidence(), tmpDir: d,
     readMessage: () => ({ from: '방장', text: '괄호 실패해 봐' }), probe: () => '' });
   const r = await run({ messageId: 1, folder: path.join(d, 'job'), signal: new AbortController().signal });
@@ -150,7 +150,7 @@ test('#40 실패 답이 \'(\'로 시작해도 ⚠ 표시(대체 안내만 예외
 });
 
 test('가족방 대화 모드: 안내에 대화 규칙, 지난 대화 번호로 이어 가기, 이어 붙이기 실패면 새 대화로', async t => {
-  const d = fs.mkdtempSync(path.join(os.tmpdir(), 'hj-chat-')); t.after(() => fs.rmSync(d, { recursive: true, force: true }));
+  const d = fs.mkdtempSync(path.join(os.tmpdir(), 'hj-chat-')); t.after(() => fs.rmSync(d, { recursive: true, force: true, maxRetries: 10, retryDelay: 200 }));
   let text = '대화 시작';
   const logs = [];
   const run = createCliWorker({ kind: 'claude-code', name: '디아', exe: path.join(__dirname, 'fake-claude.js'), evidence: createGitEvidence(), tmpDir: d,
@@ -191,7 +191,7 @@ test('Claude 인터넷 일: Read·Glob·Grep 끄고 허용 폴더도 안 넘김 
 test('봇이 부른 일: 허용 폴더 안 엶·다른 서비스 열쇠는 환경 변수로 안 넘어감·안내에 "부탁일 뿐"·파일 바꾸면 확인 필요. 방장 글은 그대로', async t => {
   const { lowEnv } = require('../core/workers/cli-agent');
   const dir = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), 'cli-low-')));
-  t.after(() => fs.rmSync(dir, { recursive: true, force: true }));
+  t.after(() => fs.rmSync(dir, { recursive: true, force: true, maxRetries: 10, retryDelay: 200 }));
   const tmp = path.join(dir, 'tmp'); fs.mkdirSync(tmp);
   const extra = path.join(dir, 'allowed'); fs.mkdirSync(extra);
   const seen = [];
@@ -251,7 +251,7 @@ test('세라(Codex) 안내: 명령·시험·GitHub·인터넷 됨(올리기·결
 
 test('세라(Codex) 그림: 일하는 동안 CODEX_HOME/generated_images 에 새로 생긴 그림만 작업 폴더 .hanjip/images 로 복사(원본 그대로)', t => {
   const { newCodexImages } = require('../core/workers/cli-agent');
-  const d = fs.mkdtempSync(path.join(os.tmpdir(), 'cximg-')); t.after(() => fs.rmSync(d, { recursive: true, force: true }));
+  const d = fs.mkdtempSync(path.join(os.tmpdir(), 'cximg-')); t.after(() => fs.rmSync(d, { recursive: true, force: true, maxRetries: 10, retryDelay: 200 }));
   const home = path.join(d, 'codex'), gen = path.join(home, 'generated_images', 'sess1'), folder = path.join(d, 'job');
   fs.mkdirSync(gen, { recursive: true }); fs.mkdirSync(folder);
   const old = path.join(gen, 'old.png'); fs.writeFileSync(old, 'old'); const past = new Date(Date.now() - 3600e3); fs.utimesSync(old, past, past);
@@ -267,7 +267,7 @@ test('세라(Codex) 그림: 일하는 동안 CODEX_HOME/generated_images 에 새
 // "지금 뭘 하는 중인지": Codex가 한 줄씩 내보내는 사건이 작업 번호와 함께 activity로 나옴. 열쇠처럼 보이는 덧말은 뺌.
 test('Codex 일하는 동안 신호가 activity로 나옴(작업 번호 없으면 안 나옴)', async t => {
   const dir = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), 'cli-live-')));
-  t.after(() => fs.rmSync(dir, { recursive: true, force: true }));
+  t.after(() => fs.rmSync(dir, { recursive: true, force: true, maxRetries: 10, retryDelay: 200 }));
   const tmp = path.join(dir, 'tmp'); fs.mkdirSync(tmp);
   const seen = [];
   const run = createCliWorker({ kind: 'codex', name: '세라', exe: FAKE, evidence: createGitEvidence(), tmpDir: tmp, policyDir: path.join(dir, 'local'),
@@ -313,7 +313,7 @@ test('기다리는 중이면 할 일 없음으로 적게("버튼이 편하겠다
 });
 
 test('AI 회사가 바로 거절하면(1.4.6, 리나 11-24) 빈 답 대신 이유와 할 일 한 줄', async t => {
-  const dir = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), 'rej-'))); t.after(() => fs.rmSync(dir, { recursive: true, force: true }));
+  const dir = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), 'rej-'))); t.after(() => fs.rmSync(dir, { recursive: true, force: true, maxRetries: 10, retryDelay: 200 }));
   const mk = text => createCliWorker({ kind: 'gemini-cli', name: '리나', exe: path.join(__dirname, 'fake-cli.js'), evidence: createGitEvidence(), tmpDir: dir,
     readMessage: () => ({ from: '방장', text }) });
   const a = await mk('한도초과')({ messageId: 1, folder: path.join(dir, 'job-1'), signal: new AbortController().signal });
@@ -348,7 +348,7 @@ test('리나·지니(Gemini CLI) 지금 하는 일(1.4.6): 이 PC가 stream-json
 });
 
 test('Gemini CLI: --help에 stream-json이 있으면 줄 단위 출력으로 켬', async t => {
-  const dir = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), 'gs-'))); t.after(() => fs.rmSync(dir, { recursive: true, force: true }));
+  const dir = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), 'gs-'))); t.after(() => fs.rmSync(dir, { recursive: true, force: true, maxRetries: 10, retryDelay: 200 }));
   const mk = help => createCliWorker({ kind: 'gemini-cli', name: '리나', exe: path.join(__dirname, 'fake-cli.js'), evidence: createGitEvidence(), tmpDir: dir,
     probe: () => help, readMessage: () => ({ from: '방장', text: 'hello.txt에 안녕 윤아 써 줘' }) });
   const f1 = path.join(dir, 'job-1'); await mk('--output-format [choices: "text", "json", "stream-json"]')({ messageId: 1, folder: f1, signal: new AbortController().signal });
@@ -358,9 +358,106 @@ test('Gemini CLI: --help에 stream-json이 있으면 줄 단위 출력으로 켬
 });
 
 test('교차 검토 P1: Gemini json(여러 줄 한 객체, warnings 배열) 모드에선 통째로 읽어 정상 답', async t => {
-  const dir = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), 'gj-'))); t.after(() => fs.rmSync(dir, { recursive: true, force: true }));
+  const dir = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), 'gj-'))); t.after(() => fs.rmSync(dir, { recursive: true, force: true, maxRetries: 10, retryDelay: 200 }));
   const run = createCliWorker({ kind: 'gemini-cli', name: '리나', exe: path.join(__dirname, 'fake-cli.js'), evidence: createGitEvidence(), tmpDir: dir,
     probe: () => '--output-format [choices: "text", "json"]', readMessage: () => ({ from: '방장', text: '여러줄' }) });
   const r = await run({ messageId: 1, folder: path.join(dir, 'job-1'), signal: new AbortController().signal });
   assert.equal(r.summary, '여러 줄 답'); assert.equal(r.evidence.review, false);
+});
+
+test('Claude Code 일꾼은 자동 기억(auto memory)을 끄고 돈다 — 기억은 장부 하나로(12-11)', () => {
+  const { childEnv, lowEnv, KINDS } = require('../core/workers/cli-agent');
+  const spec = KINDS['claude-code'];
+  assert.equal(childEnv({ PATH: '/bin' }, spec, 'claude-code').CLAUDE_CODE_DISABLE_AUTO_MEMORY, '1');
+  assert.equal(lowEnv({ PATH: '/bin' }, spec, 'claude-code').CLAUDE_CODE_DISABLE_AUTO_MEMORY, '1');
+  assert.equal(childEnv({ PATH: '/bin' }, KINDS.codex, 'codex').CLAUDE_CODE_DISABLE_AUTO_MEMORY, undefined);
+});
+
+test('집 지도(12-12): 코드가 있는 작업 폴더면 일 전에 .hanjip/map을 만들고 안내에 알려 줌, 바뀐 파일에는 안 섞임, 끄면 안 만듦', async t => {
+  const s = setup(t, 'codex', '세라', 'hello.txt에 안녕 윤아 써 줘');
+  fs.mkdirSync(path.join(s.folder, 'src'), { recursive: true });
+  for (let i = 0; i < 9; i++) fs.writeFileSync(path.join(s.folder, 'src', `f${i}.js`), i ? "const { baseThing } = require('./f0');\n" : 'module.exports = { baseThing: 1 };\n');
+  const out = await s.go();
+  assert.match(fs.readFileSync(path.join(s.folder, 'AGENTS.md'), 'utf8'), /\.hanjip\/map\/REPORT\.md/);
+  assert.match(fs.readFileSync(path.join(s.folder, '.hanjip', 'map', 'LINKS.txt'), 'utf8'), /→ src\/f0\.js/);
+  assert.equal(out.evidence.changedFiles.some(f => f.includes('.hanjip')), false, '지도는 식구가 바꾼 파일이 아님');
+  const dir = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), 'cli-'))); t.after(() => fs.rmSync(dir, { recursive: true, force: true, maxRetries: 10, retryDelay: 200 }));
+  const folder = path.join(dir, 'job-3'); fs.mkdirSync(path.join(folder, 'src'), { recursive: true }); fs.mkdirSync(path.join(dir, 'tmp'));
+  for (let i = 0; i < 9; i++) fs.writeFileSync(path.join(folder, 'src', `f${i}.js`), 'module.exports = {};\n');
+  const off = createCliWorker({ kind: 'codex', name: '세라', exe: FAKE, evidence: createGitEvidence(), tmpDir: path.join(dir, 'tmp'), policyDir: path.join(dir, 'local'), houseMap: () => false,
+    readMessage: id => id === 3 ? { from: '방장', text: 'hello.txt에 안녕 윤아 써 줘' } : null });
+  await off({ messageId: 3, folder, signal: new AbortController().signal });
+  assert.equal(fs.existsSync(path.join(folder, '.hanjip', 'map')), false);
+  assert.equal(/\.hanjip\/map/.test(fs.readFileSync(path.join(folder, 'AGENTS.md'), 'utf8')), false);
+});
+
+test('공통 지침(12-12): 한집이 깨우는 몸의 안내 파일에도 같은 지침이 들어감(없으면 안 넣음)', async t => {
+  const dir = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), 'cli-'))); t.after(() => fs.rmSync(dir, { recursive: true, force: true, maxRetries: 10, retryDelay: 200 }));
+  fs.mkdirSync(path.join(dir, 'tmp'));
+  const mk = familyRules => createCliWorker({ kind: 'codex', name: '세라', exe: FAKE, evidence: createGitEvidence(), tmpDir: path.join(dir, 'tmp'), policyDir: path.join(dir, 'local'), familyRules,
+    readMessage: id => id === 3 ? { from: '방장', text: 'hello.txt에 안녕 윤아 써 줘' } : null });
+  const a = path.join(dir, 'a'), b = path.join(dir, 'b');
+  await mk(() => '9. 남의 것을 가져오는 것을 두려워하지 않는다.')({ messageId: 3, folder: a, signal: new AbortController().signal });
+  assert.match(fs.readFileSync(path.join(a, 'AGENTS.md'), 'utf8'), /## 우리 집 공통 지침[\s\S]*9\. 남의 것을 가져오는 것을 두려워하지 않는다/);
+  await mk(() => '')({ messageId: 3, folder: b, signal: new AbortController().signal });
+  assert.equal(/우리 집 공통 지침/.test(fs.readFileSync(path.join(b, 'AGENTS.md'), 'utf8')), false);
+});
+
+test('집 지도 안전(교차 검토): 읽기 전용 회의에서는 지도를 쓰지 않고, 금지 목록 안은 지도에 안 들어감', async t => {
+  const dir = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), 'cli-'))); t.after(() => fs.rmSync(dir, { recursive: true, force: true, maxRetries: 10, retryDelay: 200 }));
+  fs.mkdirSync(path.join(dir, 'tmp'));
+  const seed = folder => { fs.mkdirSync(path.join(folder, 'src'), { recursive: true }); fs.mkdirSync(path.join(folder, 'vault'), { recursive: true });
+    for (let i = 0; i < 9; i++) fs.writeFileSync(path.join(folder, 'src', `f${i}.js`), 'module.exports = {};\n'); fs.writeFileSync(path.join(folder, 'vault', 'k.js'), 'module.exports = { vaultThing: 1 };\n'); };
+  const mk = (msg, forbidden) => createCliWorker({ kind: 'codex', name: '세라', exe: FAKE, evidence: createGitEvidence(), tmpDir: path.join(dir, 'tmp'), policyDir: path.join(dir, 'local'), forbidden,
+    readMessage: id => id === 3 ? { from: '방장', text: 'hello.txt에 안녕 윤아 써 줘', ...msg } : null });
+  const ro = path.join(dir, 'ro'); seed(ro);
+  await mk({ readOnly: true })({ messageId: 3, folder: ro, signal: new AbortController().signal });
+  assert.equal(fs.existsSync(path.join(ro, '.hanjip', 'map')), false, '읽기 전용이면 안 씀');
+  const fb = path.join(dir, 'fb'); seed(fb);
+  await mk({}, () => [path.join(fb, 'vault')])({ messageId: 3, folder: fb, signal: new AbortController().signal });
+  const links = fs.readFileSync(path.join(fb, '.hanjip', 'map', 'graph.json'), 'utf8');
+  assert.equal(links.includes('vault/k.js') || links.includes('vaultThing'), false);
+  assert.ok(links.includes('src/f0.js'));
+  // 금지 목록을 읽다 오류가 나면 지도를 만들지도 알리지도 않는다(교차 검토)
+  const er = path.join(dir, 'er'); seed(er);
+  await mk({}, () => { throw new Error('목록 못 읽음'); })({ messageId: 3, folder: er, signal: new AbortController().signal });
+  assert.equal(fs.existsSync(path.join(er, '.hanjip', 'map')), false);
+  assert.equal(/\.hanjip\/map/.test(fs.readFileSync(path.join(er, 'AGENTS.md'), 'utf8')), false);
+});
+
+test('긴 스킬 전문(기억 토대 2단계): 보통 일에만 쓰고, 읽기 전용 회의·웹 일에서는 쓰지 않는다(교차 검토)', async t => {
+  const dir = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), 'hj-skillfiles-'))); t.after(() => fs.rmSync(dir, { recursive: true, force: true, maxRetries: 10, retryDelay: 200 }));
+  const tmp = path.join(dir, 'tmp'); fs.mkdirSync(tmp);
+  let asked = 0;
+  const run = async (msg, sub) => {
+    const w = createCliWorker({ kind: 'codex', name: '세라', exe: path.join(__dirname, 'fake-cli.js'), evidence: createGitEvidence(), tmpDir: tmp, policyDir: path.join(dir, 'local'),
+      readMessage: () => ({ from: '방장', text: 'hello.txt에 안녕 윤아 써 줘', ...msg }), skillFiles: () => { asked += 1; return [{ name: 'sns-ops.md', text: '전문' }]; } });
+    try { await w({ messageId: 3, folder: path.join(dir, sub), signal: new AbortController().signal }); } catch { /* 결과는 상관없음 */ }
+    return fs.existsSync(path.join(dir, sub, '.hanjip', 'skills', 'sns-ops.md'));
+  };
+  assert.equal(await run({}, 'plain'), true);
+  assert.equal(await run({ readOnly: true }, 'ro'), false);
+  assert.equal(await run({ web: true }, 'web'), false);
+  assert.equal(asked, 1, '읽기 전용·웹 일에서는 묻지도 않음');
+});
+
+// 결정 장부 v2(12-17): Claude Code 식구에만 --settings 훅 + 장부 환경 변수, 다른 회사 프로그램엔 안 붙음, 못 만들면 그냥 없이
+test('결정 장부 훅: claude만 --settings·HANJIP_LEDGER_*, codex는 없음, 훅 제공이 실패해도 일은 그대로', async t => {
+  const dir = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), 'cli-lg-')));
+  t.after(() => fs.rmSync(dir, { recursive: true, force: true, maxRetries: 10, retryDelay: 200 }));
+  const tmp = path.join(dir, 'tmp'); fs.mkdirSync(tmp);
+  const seen = [];
+  const mk = (kind, ledgerHooks) => createCliWorker({ kind, name: 'x', exe: kind === 'claude-code' ? path.join(__dirname, 'fake-claude.js') : FAKE, evidence: createGitEvidence(), tmpDir: tmp, policyDir: path.join(dir, 'local'), ledgerHooks,
+    spawn: (cmd, args, opts) => { seen.push({ kind, args, env: opts.env }); return require('node:child_process').spawn(cmd, args, opts); },
+    readMessage: () => ({ from: '방장', text: '안녕' }) });
+  const hooks = () => ({ settings: path.join(dir, 'hooks.json'), env: { HANJIP_LEDGER_FILE: 'L', HANJIP_LEDGER_LOG: 'G', HANJIP_LEDGER_MODE: 'log' } });
+  const signal = new AbortController().signal;
+  await mk('claude-code', hooks)({ messageId: 3, folder: path.join(dir, 'j1'), signal });
+  await mk('codex', hooks)({ messageId: 3, folder: path.join(dir, 'j2'), signal });
+  await mk('claude-code', () => { throw new Error('boom'); })({ messageId: 3, folder: path.join(dir, 'j3'), signal });
+  const [c, x, broken] = seen;
+  const i = c.args.indexOf('--settings');
+  assert.ok(i > 0 && c.args[i + 1] === path.join(dir, 'hooks.json')); assert.equal(c.env.HANJIP_LEDGER_FILE, 'L'); assert.equal(c.env.HANJIP_LEDGER_MODE, 'log');
+  assert.ok(!x.args.includes('--settings') && !('HANJIP_LEDGER_FILE' in x.env));
+  assert.ok(!broken.args.includes('--settings'));
 });

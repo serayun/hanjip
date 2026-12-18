@@ -7,22 +7,26 @@ const LEVELS = ['careful', 'normal', 'trust'];
 const fs = require('node:fs');
 const path = require('node:path');
 const { loadProviders } = require('./core/providers/registry');
+const { vertexConfig } = require('./core/vertex-config');
 const { createKeyStore } = require('./core/keys');
 const { vertexSettings } = require('./core/gemini-auth');
+const { API_LIMIT_MAX } = require('./core/api-limits');
 
 // 공개판: 이름과 프로그램을 묶는 잠금 없음(어떤 이름에 어떤 프로그램이든 붙일 수 있음).
 const FAMILY_KIND = Object.freeze({});
 // 한집이 지금 깨울 수 있는 종류. CLI 종류는 PC에 깔린 실행 파일이 있어야 한다.
 const CLI_KINDS = Object.freeze(['claude-code', 'codex', 'gemini-cli', 'agy']);
-// 안티그래비티(agy)는 한집이 대신 실행하지 않는다: 다른 프로그램이 agy를 사람 없이 띄우는 건 구글 약관상 회색지대이고,
-// 같은 방식으로 계정이 정지됐다는 신고가 있다(구글 포럼 11-03, 미해결). 그래서 Antigravity는 앱에서 MCP로만 들어온다.
-//   - 가족방 대화를 Gemini API 키로 하는 길(familyChat)만 남긴다 — 이건 agy가 아니라 Gemini CLI + 본인 API 키.
-//   - 계속 참여(attend)·구독 대체 연결(apiFallback)은 agy를 띄우므로 지운다.
+// 안티그래비티(agy): 11-19부터 한집이 띄우지 않았는데, 구글이 11-30 약관을 고쳐(6조) 다른 하네스에서 공식 CLI를 고치지 않고
+// 도구·서브에이전트로 부르기·headless·MCP 서버 붙이기를 허용했다 → "응 풀자": 다른 CLI 식구처럼 깨운다.
+//   여전히 금지(약관 6조): Antigravity OAuth 토큰·권한을 꺼내 다른 프로그램에서 쓰기, 런타임 우회(모델 중계기), 구독 나눠 쓰기.
+//   한집은 agy.exe를 그대로 실행만 한다 — 토큰을 읽거나 옮기지 않는다.
+//   실행 파일이 없으면(앱만 쓰는 사람) 예전처럼 '앱으로만'으로 둔다. 가족방 Gemini API 길(familyChat)은 그대로.
 function agyPolicy(w) {
   if (!w || w.kind !== 'agy') return w;
+  // 계속 참여(attend)·구독 대체 연결(apiFallback)은 계속 지운다(교차 검토): 그 길은 비상정지·앱 몸 먼저를 거치지 않고 agy를 띄움.
+  // 바로 답하게 하려면 '먼저 답하는 몸: 즉시'를 쓴다.
   const o = { ...w }; delete o.attend; delete o.apiFallback;
-  // 앱 연결은 늘 열려 있다. familyChat을 켜면 한집이 가족방 글에만 API로 답하고, 끄면 '앱으로만'(한집은 안 깨움).
-  if (o.familyChat === true) delete o.appOnly; else o.appOnly = true;
+  if (!o.exe && o.familyChat !== true) { o.appOnly = true; delete o.appFirst; delete o.cliFirst; }
   return o;
 }
 const KINDS = Object.freeze(['api', ...CLI_KINDS]);
@@ -35,7 +39,7 @@ function validateConfig(c, { providers = null, exists = null } = {}) {
   if (typeof c.workRoot !== 'string' || !path.isAbsolute(c.workRoot)) throw fail('CONFIG_WORKROOT');
   // 식구 0명도 됨(새로 설치한 PC: 첫 화면에서 첫 식구를 고름)
   if (!c.workers || typeof c.workers !== 'object' || Array.isArray(c.workers)) throw fail('CONFIG_WORKERS');
-  for (const [k, lo, hi] of [['port', 0, 65535], ['dailyJobs', 1, 500], ['jobMinutes', 1, 240], ['maxParallel', 1, 5], ['autopilotPerDay', 1, 1000]]) {
+  for (const [k, lo, hi] of [['port', 0, 65535], ['dailyJobs', 1, 500], ['jobMinutes', 1, 240], ['maxParallel', 1, 5], ['autopilotPerDay', 0, 1000]]) {
     if (c[k] !== undefined && !int(c[k], lo, hi)) throw fail('CONFIG_' + k.toUpperCase());
   }
   if (c.seratalk !== undefined) {
@@ -66,6 +70,11 @@ function validateConfig(c, { providers = null, exists = null } = {}) {
       if (!CLI_KINDS.includes(w.kind) || !Array.isArray(w.folders) || w.folders.length > 10) throw fail('CONFIG_FOLDERS', name);
       for (const f of w.folders) if (!f || typeof f !== 'object' || typeof f.path !== 'string' || !path.isAbsolute(f.path) || f.path.split(/[\\/]/).includes('..') || (f.write !== undefined && typeof f.write !== 'boolean')) throw fail('CONFIG_FOLDERS', name);
     }
+    // API 일꾼 한 번 일의 한도(23:13 "제한 걸고 테스트하면 그게 검증이야?"): 기본은 안전하게, 방장이 칸마다 올림. 돈 상한은 회사 콘솔.
+    if (w.limits !== undefined) {
+      if (CLI_KINDS.includes(w.kind) || !w.limits || typeof w.limits !== 'object' || Array.isArray(w.limits)) throw fail('CONFIG_LIMITS', name);
+      for (const [k, v] of Object.entries(w.limits)) if (!(k in API_LIMIT_MAX) || !Number.isSafeInteger(v) || v <= 0 || v > API_LIMIT_MAX[k]) throw fail('CONFIG_LIMITS', name);
+    }
     // 가족방 길: agy만 — 가족방 회의는 Gemini CLI + API 키, 작업은 agy 플랜
     if (w.familyChat !== undefined && (w.kind !== 'agy' || typeof w.familyChat !== 'boolean')) throw fail('CONFIG_FAMILYCHAT', name);
     if (w.apiFallback !== undefined && (w.kind !== 'agy' || typeof w.apiFallback !== 'boolean')) throw fail('CONFIG_FAMILYCHAT', name);
@@ -73,13 +82,15 @@ function validateConfig(c, { providers = null, exists = null } = {}) {
     if (w.keepChat !== undefined && (!CLI_KINDS.includes(w.kind) || !Number.isInteger(w.keepChat) || w.keepChat < 0 || w.keepChat > 60)) throw fail('CONFIG_FAMILYCHAT', name);
     if (w.level !== undefined && (!CLI_KINDS.includes(w.kind) || !LEVELS.includes(w.level))) throw fail('CONFIG_LEVEL', name);
     // 앱 몸 먼저: 가족방 @부름을 앱 몸이 먼저 받고, 이 분 동안 답이 없으면 CLI 몸이 대신(0~30, 0=끔). 앱으로만(appOnly)과 같이 쓰지 않음
-    if (w.appFirst !== undefined && (!CLI_KINDS.includes(w.kind) || w.kind === 'agy' || !Number.isInteger(w.appFirst) || w.appFirst < 0 || w.appFirst > 30 || (w.appFirst > 0 && w.appOnly === true))) throw fail('CONFIG_FAMILYCHAT', name);
+    if (w.appFirst !== undefined && (!CLI_KINDS.includes(w.kind) || !Number.isInteger(w.appFirst) || w.appFirst < 0 || w.appFirst > 30 || (w.appFirst > 0 && w.appOnly === true))) throw fail('CONFIG_FAMILYCHAT', name);
+    // 즉시(CLI 먼저, 18:12): 가족방에서 부르면 앱이 듣는 중이어도 한집이 바로 CLI 몸을 깨움. 앱으로만·앱 몸 먼저와 같이 못 씀
+    if (w.cliFirst !== undefined && (!CLI_KINDS.includes(w.kind) || typeof w.cliFirst !== 'boolean' || (w.cliFirst && (w.appOnly === true || Number(w.appFirst) > 0)))) throw fail('CONFIG_FAMILYCHAT', name);
     if (w.attend !== undefined && (w.kind !== 'agy' || !['off', 'meeting', 'always'].includes(w.attend))) throw fail('CONFIG_FAMILYCHAT', name);
     if (w.familyExe !== undefined && (typeof w.familyExe !== 'string' || (w.familyExe && !path.isAbsolute(w.familyExe)))) throw fail('CONFIG_FAMILYCHAT', name);
     // Vertex 크레딧: { credentials: ADC json 절대 경로, project, location? } — 모양만, 파일 있는지는 시작할 때
     if (w.familyVertex !== undefined && w.familyVertex !== null && (w.kind !== 'agy' || !vertexSettings(w.familyVertex))) throw fail('CONFIG_FAMILYCHAT', name);
     if (w.appOnly !== undefined && (!CLI_KINDS.includes(w.kind) || typeof w.appOnly !== 'boolean')) throw fail('CONFIG_FAMILYCHAT', name);
-    if (CLI_KINDS.includes(w.kind) && w.kind !== 'agy' && exists && w.appOnly !== true) {
+    if (CLI_KINDS.includes(w.kind) && !(w.kind === 'agy' && !w.exe) && exists && w.appOnly !== true) {   // agy는 실행 파일 없이 가족방 API 길만 쓸 수 있음
       if (typeof w.exe !== 'string' || !path.isAbsolute(w.exe) || !exists(w.exe)) throw fail('CONFIG_EXE', name);
     }
     if (w.kind === 'api' && providers) {
@@ -106,12 +117,12 @@ function createSettings({ local, root, io = fs, platform = process.platform, env
     const cfg = read();
     const ks = keys(cfg);
     return {
-      owner: cfg.owner, ownerAliases: Array.isArray(cfg.ownerAliases) ? cfg.ownerAliases : [], port: cfg.port || 8740, dailyJobs: cfg.dailyJobs || 20, autopilotPerDay: cfg.autopilotPerDay || 40, jobMinutes: cfg.jobMinutes || 15, maxParallel: cfg.maxParallel || 3, workRoot: cfg.workRoot,
+      owner: cfg.owner, ownerAliases: Array.isArray(cfg.ownerAliases) ? cfg.ownerAliases : [], port: cfg.port || 8740, dailyJobs: cfg.dailyJobs || 20, autopilotPerDay: cfg.autopilotPerDay || 0, jobMinutes: cfg.jobMinutes || 15, maxParallel: cfg.maxParallel || 3, workRoot: cfg.workRoot,
       seratalk: { url: cfg.seratalk?.url || 'http://127.0.0.1:8730', local: cfg.seratalk?.local || '' },
       workers: Object.fromEntries(Object.entries(cfg.workers).map(([n, w0]) => [n, agyPolicy(w0)]).map(([n, w]) => [n, CLI_KINDS.includes(w.kind)
-        ? { kind: w.kind, exe: w.exe || '', tone: w.tone || '', keepChat: Number.isInteger(w.keepChat) ? w.keepChat : 5, appOnly: w.appOnly === true, ...(Number.isInteger(w.appFirst) && w.appFirst > 0 ? { appFirst: w.appFirst } : {}), ...(LEVELS.includes(w.level) ? { level: w.level } : {}), ...(Array.isArray(w.folders) && w.folders.length ? { folders: w.folders } : {}),
+        ? { kind: w.kind, exe: w.exe || '', tone: w.tone || '', keepChat: Number.isInteger(w.keepChat) ? w.keepChat : 5, appOnly: w.appOnly === true, ...(Number.isInteger(w.appFirst) && w.appFirst > 0 ? { appFirst: w.appFirst } : {}), ...(w.cliFirst === true ? { cliFirst: true } : {}), ...(LEVELS.includes(w.level) ? { level: w.level } : {}), ...(Array.isArray(w.folders) && w.folders.length ? { folders: w.folders } : {}),
             ...(w.kind === 'agy' ? { familyChat: w.familyChat === true, apiFallback: w.apiFallback === true, familyModel: w.familyModel || '', attend: w.attend || 'off', familyVertex: vertexSettings(w.familyVertex) } : {}) } : { kind: w.kind, provider: w.provider || '', model: w.model || '', tone: w.tone || '' }])),
-      providers: providers().map(p => ({ name: p.name, label: p.label, key: (() => { try { return ks.has(p.name); } catch { return false; } })() })),
+      providers: providers().map(p => ({ name: p.name, label: p.label, key: p.name === 'vertex' ? !!vertexConfig(cfg) : (() => { try { return ks.has(p.name); } catch { return false; } })() })),
       family: FAMILY_KIND, bots: bots(cfg),
       autostart: (() => { try { return io.statSync(startup).isFile(); } catch { return false; } })(),
       keysAvailable: platform === 'win32',
@@ -142,6 +153,11 @@ function createSettings({ local, root, io = fs, platform = process.platform, env
           if (fl.length) ws[n].folders = fl; else delete ws[n].folders;
         } else if (!CLI_KINDS.includes(ws[n].kind)) delete ws[n].folders;
         if (CLI_KINDS.includes(ws[n].kind) && typeof w.appOnly === 'boolean') { if (w.appOnly) ws[n].appOnly = true; else delete ws[n].appOnly; }
+        // 앱 몸 먼저 — 화면에서도 고를 수 있게(12-05): 0=끔, 앱으로만이면 쓰지 않음
+        if (CLI_KINDS.includes(ws[n].kind) && Number.isInteger(w.appFirst) && w.appFirst >= 0 && w.appFirst <= 30) { if (w.appFirst > 0) ws[n].appFirst = w.appFirst; else delete ws[n].appFirst; }
+        if (CLI_KINDS.includes(ws[n].kind) && typeof w.cliFirst === 'boolean') { if (w.cliFirst) { ws[n].cliFirst = true; delete ws[n].appFirst; } else delete ws[n].cliFirst; }
+        if (ws[n].appFirst > 0) delete ws[n].cliFirst;
+        if (ws[n].appOnly === true) { delete ws[n].appFirst; delete ws[n].cliFirst; }
         if (CLI_KINDS.includes(ws[n].kind) && Number.isInteger(w.keepChat) && w.keepChat >= 0 && w.keepChat <= 60) ws[n].keepChat = w.keepChat;
         if (CLI_KINDS.includes(ws[n].kind) && LEVELS.includes(w.level)) ws[n].level = w.level;
         if (ws[n].kind === 'agy') {
@@ -157,7 +173,8 @@ function createSettings({ local, root, io = fs, platform = process.platform, env
     }
     validateConfig(next, { providers: providers(), exists: p => { try { return io.statSync(p).isFile(); } catch { return false; } } });
     const known = bots(next);
-    for (const n of Object.keys(next.workers)) if (known.length && !known.includes(n)) throw fail('CONFIG_NOT_MEMBER', n);
+    // 새로 넣는 이름만 가족방 명단과 맞춰 본다. 이미 있던 멤버가 명단에 없다고 저장 전체를 막으면 다른 칸도 못 고친다.
+    for (const n of Object.keys(next.workers)) if (known.length && !known.includes(n) && !Object.prototype.hasOwnProperty.call(cfg.workers || {}, n)) throw fail('CONFIG_NOT_MEMBER', n);
     io.mkdirSync(local, { recursive: true });
     const tmp = file + '.tmp';
     io.writeFileSync(tmp, JSON.stringify(next, null, 1)); io.renameSync(tmp, file);
@@ -194,7 +211,7 @@ function createSettings({ local, root, io = fs, platform = process.platform, env
       provider = String(provider || ''); model = String(model || '').trim();
       if (!providers().some(p => p.name === provider)) throw fail('CONFIG_PROVIDER', name);
       if (!/^[\w./:@-]{1,100}$/.test(model)) throw fail('CONFIG_MODEL', name);
-      let has = false; try { has = keys(read()).has(provider); } catch { has = false; }
+      let has = false; try { has = provider === 'vertex' ? !!vertexConfig(read()) : keys(read()).has(provider); } catch { has = false; } // Vertex는 키 대신 로그인 파일(ADC)
       if (!has) throw fail('MEMBER_NO_KEY', provider);
     }
     let cfg = read(); const hallDir = cfg.seratalk?.local;
@@ -204,9 +221,9 @@ function createSettings({ local, root, io = fs, platform = process.platform, env
     let doc = readDoc();
     let list = Array.isArray(doc.members) ? doc.members : [];
     if (list.some(m => m.name === name) || cfg.workers?.[name] || name === cfg.owner || (ownerNew && name === ownerNew)) throw fail('MEMBER_EXISTS', name);
-    // Antigravity는 한집이 실행하지 않으니(agyPolicy) 프로그램을 찾지 않고 '앱으로만' 멤버로 만든다 — 앱에서 MCP로 들어온다.
-    const appOnly = kind === 'agy';
-    const exe = appOnly || isApi ? '' : (findCli(kind) || '');
+    // Antigravity: CLI가 이 PC에 있으면 다른 식구처럼, 없으면 '앱으로만'(앱에서 MCP로 들어옴) — 12-05 약관 개정 뒤
+    const exe = isApi ? '' : (findCli(kind) || '');
+    const appOnly = kind === 'agy' && !exe;
     if (!exe && !appOnly && !isApi) throw fail('MEMBER_NO_CLI', kind);
     if (ownerNew && ownerNew !== cfg.owner) { renameOwner(ownerNew); cfg = read(); doc = readDoc(); list = Array.isArray(doc.members) ? doc.members : []; }
     const crypto = require('node:crypto');

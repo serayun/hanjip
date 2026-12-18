@@ -65,7 +65,8 @@ function createUpdater({ root, keep = '', io = fs, run = execFileSync, git = 'gi
   // - package.json(버전)은 다른 파일이 다 들어간 뒤 마지막에 — 중간에 실패하면 옛 버전으로 남아 다시 받을 수 있음
   const keepAbs = keep ? path.resolve(keep) : '';
   const kept = b => keepAbs && (path.resolve(b) === keepAbs || path.resolve(b).startsWith(keepAbs + path.sep));
-  const lst = b => { try { return io.lstatSync(b); } catch { return null; } };
+  // 없으면 null, 그 밖의 조회 오류(권한·잠김 등)는 던진다 — "없는 줄 알고" 백업 없이 덮는 일 방지(교차 검토)
+  const lst = b => { try { return io.lstatSync(b); } catch (e) { if (e?.code === 'ENOENT') return null; throw Object.assign(new Error(), { code: 'UPDATE_BACKUP' }); } };
   // 새 임시 파일에 쓰고 이름 바꾸기: 그 자리가 하드링크여도 바깥 파일(같은 inode)은 안 바뀜(교차 검토). 실행 권한은 원래 파일 따라.
   function replace(a, b, cur) {
     const tmp = path.join(path.dirname(b), `.hanjip-up-${process.pid}-${crypto.randomBytes(4).toString('hex')}`);
@@ -74,6 +75,44 @@ function createUpdater({ root, keep = '', io = fs, run = execFileSync, git = 'gi
       if (cur) { try { io.chmodSync(tmp, cur.mode & 0o777); } catch { /* Windows 등 */ } }
       io.renameSync(tmp, b);
     } catch (e) { try { io.rmSync(tmp, { force: true }); } catch { /* 없음 */ } throw e; }
+  }
+  // 직접 고친 파일 지키기(세라 1.14.0 검증 P1): 덮을 파일이 새 판과 다르면 바꾸기 전에 데이터 폴더 backup/ 아래 같은 자리로 먼저 복사한다.
+  // 옛 판엔 "원래 모습" 목록이 없어 사용자가 고친 것과 판 차이를 가를 수 없으므로, 바뀌는 파일은 모두 남긴다(앱 크기 정도). 최근 3번만 둔다.
+  // 백업이 하나라도 실패하면 아무것도 덮지 않고 멈춘다(그 전엔 아직 바꾼 파일이 없음).
+  let backupDir = '';
+  const backupRoot = () => path.join(keepAbs || path.join(root, '.local'), 'backup');
+  function same(a, b) { try { const x = io.readFileSync(a), y = io.readFileSync(b); return x.length === y.length && x.equals(y); } catch { return false; } }
+  function backup(b) {
+    if (!backupDir) return;
+    const rel = path.relative(root, b); if (!rel || rel.startsWith('..') || path.isAbsolute(rel)) return;
+    const dst = path.join(backupDir, rel);
+    io.mkdirSync(path.dirname(dst), { recursive: true });
+    io.copyFileSync(b, dst, fs.constants.COPYFILE_EXCL);
+  }
+  // 1차: 바뀔 파일을 모두 먼저 백업(덮기 전에 끝냄)
+  function backupAll(from, to, top = true) {
+    let n = 0;
+    for (const e of io.readdirSync(from, { withFileTypes: true })) {
+      if (SKIP.has(e.name)) continue;
+      const a = path.join(from, e.name), b = path.join(to, e.name);
+      if (e.isSymbolicLink() || kept(b)) continue;
+      const cur = lst(b);
+      if (!cur || cur.isSymbolicLink()) continue;
+      if (e.isDirectory() && cur.isDirectory()) n += backupAll(a, b, false);
+      else if (e.isFile() && cur.isFile() && !same(a, b)) { backup(b); n++; }
+    }
+    return n;
+  }
+  // 한집이 만든 이름(update-YYYYMMDD-HHMMSS-from-<판>-<6자>)의 폴더만, 이번 백업은 빼고, 새것 2개만 남긴다 — 시계가 뒤로 가도 방금 백업은 안 지움(교차 검토)
+  const MADE = /^update-\d{8}-\d{6}-from-[\w.-]{1,40}-[0-9a-f]{6}$/;
+  function pruneBackups(keepOthers = 2) {
+    try {
+      const mine = path.basename(backupDir);
+      // 지금 판에서 만든 백업은 모두 지킨다: 업데이트가 중간에 실패해 다시 받는 동안(package.json은 마지막이라 판이 그대로) 첫 백업에 사용자 수정본이 있다(교차 검토)
+      const cur = `-from-${String(version()).replace(/[^\w.-]/g, '')}-`;
+      const dirs = io.readdirSync(backupRoot(), { withFileTypes: true }).filter(e => e.isDirectory() && !e.isSymbolicLink() && MADE.test(e.name) && e.name !== mine && !e.name.includes(cur)).map(e => e.name).sort();
+      for (const n of dirs.slice(0, Math.max(0, dirs.length - keepOthers))) io.rmSync(path.join(backupRoot(), n), { recursive: true, force: true });
+    } catch { /* 정리는 덤 */ }
   }
   function copyOver(from, to, top = true) {
     let n = 0;
@@ -122,12 +161,18 @@ function createUpdater({ root, keep = '', io = fs, run = execFileSync, git = 'gi
       const v = JSON.parse(io.readFileSync(path.join(top, 'package.json'), 'utf8')).version;
       if (v !== m.version) throw fail('UPDATE_VERIFY');
       if (!newer(v, version())) throw Object.assign(new Error(), { code: 'UPDATE_NONE' });
+      const stamp = new Date().toISOString().replace(/[-:]/g, '').replace(/\..*$/, '').replace('T', '-');
+      backupDir = path.join(backupRoot(), `update-${stamp}-from-${String(version()).replace(/[^\w.-]/g, '')}-${crypto.randomBytes(3).toString('hex')}`);
+      let saved = 0;
+      try { saved = backupAll(top, root); } catch { try { io.rmSync(backupDir, { recursive: true, force: true }); } catch { /* 반쯤 만든 이번 백업만 */ } throw fail('UPDATE_BACKUP'); }
+      if (!saved) { try { io.rmSync(backupDir, { recursive: true, force: true }); } catch { /* 없음 */ } }
+      pruneBackups();
       const n = copyOver(top, root);
       const pj = path.join(root, 'package.json'), pc = lst(pj);
       if (pc && !pc.isFile()) throw Object.assign(new Error(), { code: 'UPDATE_APPLY' });
       replace(path.join(top, 'package.json'), pj, pc);
       // 확인 때 본 버전(latest)과 실제 받은 ZIP 버전(v)이 다를 수 있음(캐시) — 실제로 들어간 버전을 알려 줌
-      return { ...status(), ok: true, files: n + 1, installed: v, expected: latest };
+      return { ...status(), ok: true, files: n + 1, installed: v, expected: latest, backup: saved ? backupDir : '', backedUp: saved };
     } catch (e) { throw /^UPDATE_/.test(String(e?.code)) ? e : Object.assign(new Error(), { code: 'UPDATE_APPLY' }); }   // 디스크 오류(EIO 등)도 화면엔 '업데이트 실패'로
     finally { try { io.rmSync(work, { recursive: true, force: true }); } catch { /* 임시 폴더 */ } }
   }

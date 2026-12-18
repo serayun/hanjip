@@ -13,13 +13,13 @@ const { createAegis } = require('../plugins/aegis/aegis');
 const { toSarif } = require('../plugins/aegis/report');
 
 // 실행할 때 만드는 "진짜처럼 생긴" 열쇠(파일에 진짜 열쇠 없음)
-const realish = prefix => prefix + crypto.randomBytes(30).toString('base64').replace(/[^A-Za-z0-9]/g, '').slice(0, 36);
+const realish = prefix => prefix + crypto.randomBytes(48).toString('base64').replace(/[^A-Za-z0-9]/g, '').slice(0, 36);
 const GH = realish(['gh', 'p_'].join(''));
 const SEQ = ['ghp', 'abcdefghijklmnopqrstuvwxyz0123456789'].join('_'); // 줄 선 글자 = 가짜(검사기가 헷갈리지 않게 실행할 때 만듦)
 
 function project(t) {
   const d = fs.mkdtempSync(path.join(os.tmpdir(), 'aegis-src-'));
-  t.after(() => fs.rmSync(d, { recursive: true, force: true }));
+  t.after(() => fs.rmSync(d, { recursive: true, force: true, maxRetries: 10, retryDelay: 200 }));
   const w = (rel, s) => { fs.mkdirSync(path.dirname(path.join(d, rel)), { recursive: true }); fs.writeFileSync(path.join(d, rel), s); };
   w('server.js', [
     "const http = require('node:http');",
@@ -42,7 +42,7 @@ function project(t) {
 
 test('스냅샷: 글자 파일만, node_modules·바이너리·링크 제외, 사본 밖 경로 거절', t => {
   const src = project(t), dest = fs.mkdtempSync(path.join(os.tmpdir(), 'aegis-snap-'));
-  t.after(() => fs.rmSync(dest, { recursive: true, force: true }));
+  t.after(() => fs.rmSync(dest, { recursive: true, force: true, maxRetries: 10, retryDelay: 200 }));
   const s = makeSnapshot(src, dest);
   const paths = s.files.map(f => f.path);
   assert.ok(paths.includes('server.js') && paths.includes('.github/workflows/ci.yml') && paths.includes('CLAUDE.md'));
@@ -60,7 +60,7 @@ test('비밀: 진짜처럼 생긴 것은 찾고 가짜·시험 값은 무시, �
 
 test('사전 검사: 커밋된 열쇠(확인됨)·움직이는 액션 태그(확인됨), 시험 파일 가짜 값은 없음, 안내 파일 표시', t => {
   const src = project(t), dest = fs.mkdtempSync(path.join(os.tmpdir(), 'aegis-snap-'));
-  t.after(() => fs.rmSync(dest, { recursive: true, force: true }));
+  t.after(() => fs.rmSync(dest, { recursive: true, force: true, maxRetries: 10, retryDelay: 200 }));
   const ix = buildIndex(makeSnapshot(src, dest));
   const p = prescan(ix);
   const sec = p.findings.filter(f => f.cwe === 'CWE-798');
@@ -75,7 +75,7 @@ test('사전 검사: 커밋된 열쇠(확인됨)·움직이는 액션 태그(확
 
 test('인용 대조와 등급: 다른 회사 반증 실패만 확인됨, 같은 회사·근거 없는 반증·인용 틀림은 후보', t => {
   const src = project(t), dest = fs.mkdtempSync(path.join(os.tmpdir(), 'aegis-snap-'));
-  t.after(() => fs.rmSync(dest, { recursive: true, force: true }));
+  t.after(() => fs.rmSync(dest, { recursive: true, force: true, maxRetries: 10, retryDelay: 200 }));
   const ix = buildIndex(makeSnapshot(src, dest));
   const good = shape({ title: 'cmd', severity: 'high', cwe: 'cwe-78', steps: [{ file: 'server.js', line: 4, quote: "searchParams.get('name')" }, { file: 'server.js', line: 5, quote: "exec('convert ' + name" }] });
   const bad = shape({ title: 'x', steps: [{ file: 'server.js', line: 5, quote: 'eval(userInput)' }] });
@@ -92,7 +92,7 @@ test('인용 대조와 등급: 다른 회사 반증 실패만 확인됨, 같은 
 
 test('도구: 읽기만, 정해진 인자만, 돌려주는 글자는 비밀을 가림', t => {
   const src = project(t), dest = fs.mkdtempSync(path.join(os.tmpdir(), 'aegis-snap-'));
-  t.after(() => fs.rmSync(dest, { recursive: true, force: true }));
+  t.after(() => fs.rmSync(dest, { recursive: true, force: true, maxRetries: 10, retryDelay: 200 }));
   const snap = makeSnapshot(src, dest), ix = buildIndex(snap);
   const tl = createTools({ snap, index: ix, redactor: createRedactor(), overviewFn: () => ({}) });
   assert.deepEqual(tl.toolset.tools.map(x => x.function.name), ['overview', 'list_files', 'read_file', 'search', 'symbol']);
@@ -107,7 +107,7 @@ test('도구: 읽기만, 정해진 인자만, 돌려주는 글자는 비밀을 �
 
 test('전체 흐름(가짜 AI 두 회사): 확인됨 1·반증됨 1·인용 틀림 후보 1, 리포트·SARIF, 스냅샷은 지움', async t => {
   const src = project(t), dir = fs.mkdtempSync(path.join(os.tmpdir(), 'aegis-data-'));
-  t.after(() => fs.rmSync(dir, { recursive: true, force: true }));
+  t.after(() => fs.rmSync(dir, { recursive: true, force: true, maxRetries: 10, retryDelay: 200 }));
   const sent = [];
   const runLoop = async opts => {
     sent.push(opts);
@@ -149,7 +149,7 @@ test('전체 흐름(가짜 AI 두 회사): 확인됨 1·반증됨 1·인용 틀�
 
 test('빠른 점검(AI 없음)은 멤버 없이도 됨, 모르는 폴더는 거절', async t => {
   const src = project(t), dir = fs.mkdtempSync(path.join(os.tmpdir(), 'aegis-data-'));
-  t.after(() => fs.rmSync(dir, { recursive: true, force: true }));
+  t.after(() => fs.rmSync(dir, { recursive: true, force: true, maxRetries: 10, retryDelay: 200 }));
   const ag = createAegis({ dir });
   assert.throws(() => ag.start({ folder: 'relative/path', depth: 'quick' }), { code: 'AEGIS_SOURCE' });
   assert.throws(() => ag.start({ folder: src, depth: 'normal' }), { code: 'AEGIS_HUNTER' });
@@ -165,7 +165,7 @@ test('미완료 구분: 빈 답과 {}는 미완료(리포트·SARIF도), 반증 
   const chat = provider => ({ provider, baseUrl: 'x', model: 'm', readKey: () => 'k', maxCost: 5, tokenPriceCeiling: 0.000002 });
   const members = () => [{ name: 'A', label: 'A', provider: 'anthropic', chat: chat('anthropic') }, { name: 'B', label: 'B', provider: 'openai', chat: chat('openai') }];
   const runWith = async runLoop => {
-    const src = project(t), dir = fs.mkdtempSync(path.join(os.tmpdir(), 'aegis-inc-')); t.after(() => fs.rmSync(dir, { recursive: true, force: true }));
+    const src = project(t), dir = fs.mkdtempSync(path.join(os.tmpdir(), 'aegis-inc-')); t.after(() => fs.rmSync(dir, { recursive: true, force: true, maxRetries: 10, retryDelay: 200 }));
     const ag = createAegis({ dir, runLoop, lang: () => 'ko', members });
     const s = ag.start({ folder: src, name: 'demo', hunter: 'A', skeptic: 'B', budget: 2 });
     return { ag, s, dir, done: async () => { for (let i = 0; i < 300 && ag.busy(); i++) await new Promise(r => setTimeout(r, 10)); return JSON.parse(fs.readFileSync(path.join(dir, s.id, 'scan.json'), 'utf8')); } };

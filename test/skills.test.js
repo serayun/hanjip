@@ -3,7 +3,7 @@ const test = require('node:test'), assert = require('node:assert/strict');
 const fs = require('node:fs'), os = require('node:os'), path = require('node:path');
 const { createSkills, PLUGINS, meta } = require('../core/skills');
 
-const tmp = t => { const d = fs.mkdtempSync(path.join(os.tmpdir(), 'hj-sk-')); t.after(() => fs.rmSync(d, { recursive: true, force: true })); return d; };
+const tmp = t => { const d = fs.mkdtempSync(path.join(os.tmpdir(), 'hj-sk-')); t.after(() => fs.rmSync(d, { recursive: true, force: true, maxRetries: 10, retryDelay: 200 })); return d; };
 
 test('설명 뽑기: 제목 다음 인용·첫 문단', () => {
   assert.deepEqual(meta('# 채널 운영\n\n> 스킬팩 3차.\n> 두 번째 줄\n\n## 0', 'x.md'), { title: '채널 운영', description: '스킬팩 3차. 두 번째 줄' });
@@ -55,7 +55,19 @@ test('스킬: 너무 많으면 60KB에서 자름', t => {
 
 test('한집에 든 가족 공용 스킬은 모두 제목·설명이 있고, 확장 목록은 켜짐/준비 중만', () => {
   const sk = createSkills({ root: path.join(__dirname, '..'), local: fs.mkdtempSync(path.join(os.tmpdir(), 'hj-sk-')) });
-  const l = sk.list(); assert.ok(l.length >= 6);
+  const l = sk.list(); for (const id of ['basics', 'coding']) assert.ok(l.some(k => k.id === 'builtin:' + id), id); // 12-11 스킬 20개 → 넷(공개판엔 basics·coding 둘만 들어가서 그 둘만 이름으로 찾음)
   for (const k of l) assert.ok(k.title && k.description, k.id);
   for (const p of PLUGINS) assert.ok(['on', 'soon'].includes(p.status) && p.name && p.description);
+});
+
+test('12-11 예전 스킬 이름으로 적용해 둔 것은 새 스킬로 이어짐, 없어진 것은 빠짐 (교차 검토)', () => {
+  const local = fs.mkdtempSync(path.join(os.tmpdir(), 'hj-sk-mv-'));
+  fs.writeFileSync(path.join(local, 'skills.json'), JSON.stringify({ apply: { 'builtin:handoff': ['세라'], 'builtin:token-diet': ['디아'], 'builtin:debugging': ['*'], 'builtin:cloud-session': ['디아'], 'builtin:channel-ops': ['리나'] } }));
+  const sk = createSkills({ root: path.join(__dirname, '..'), local, workers: () => ['디아', '세라', '리나'] });
+  const got = Object.fromEntries(sk.list().filter(k => k.applied.length).map(k => [k.id, k.applied]));
+  assert.deepEqual(got['builtin:basics'].sort(), ['디아', '세라']);
+  assert.deepEqual(got['builtin:coding'], ['*']);
+  assert.ok(!Object.keys(got).some(id => /cloud-session|handoff|token-diet/.test(id)));
+  assert.match(sk.textFor('세라'), /## 적용된 스킬: 기본 습관/);
+  if (fs.existsSync(path.join(__dirname, '..', 'skills', 'channel-ops.md'))) assert.deepEqual(got['builtin:channel-ops'], ['리나']);
 });

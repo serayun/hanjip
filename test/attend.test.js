@@ -70,7 +70,7 @@ test('agy converse: 켜 둔 세션 하나로 이어서, 대화 번호 저장', a
   assert.equal(await w.converse({ folder, text: '첫 묶음' }), '1번째: 첫 묶음');
   assert.equal(await w.converse({ folder, text: '둘째 묶음' }), '2번째: 둘째 묶음');
   assert.equal(fs.readFileSync(path.join(folder, 'stream-starts.txt'), 'utf8').trim().split('\n').length, 1);
-  assert.equal(JSON.parse(fs.readFileSync(path.join(folder, '.hanjip', 'attend-session.json'), 'utf8')).id, 'conv-abc123');
+  assert.equal(JSON.parse(fs.readFileSync(path.join(folder, '.hanjip', 'chat-session-family.json'), 'utf8')).id, 'conv-abc123');
   assert.match(fs.readFileSync(path.join(folder, 'GEMINI.md'), 'utf8'), /가족방 대화/);
 });
 

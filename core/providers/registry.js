@@ -38,4 +38,12 @@ function resolveProvider(list, name) {
   return Object.freeze({ name: found.name, provider: found.name, baseUrl: found.baseUrl });
 }
 
-module.exports = { loadProviders, resolveProvider, checkProvider, NAME };
+// Vertex AI(1.12.5): 주소에 GCP 프로젝트가 들어가서 목록 파일에 통째로 못 적는다. 목록의 vertex 주소 + 정해진 모양의 꼬리만 허락.
+// 프로젝트 이름 모양은 core/gemini-auth.js와 같음. 위치는 global만(주소 host가 목록과 같게).
+const VERTEX_PROJECT = /^(?:[a-z][a-z0-9-]{4,28}[a-z0-9]|\d{6,20})$/;
+function vertexBaseUrl(entry, project) {
+  if (!entry || entry.name !== 'vertex' || typeof project !== 'string' || !VERTEX_PROJECT.test(project)) return null;
+  return `${entry.baseUrl}/projects/${project}/locations/global/endpoints/openapi`;
+}
+
+module.exports = { loadProviders, resolveProvider, checkProvider, vertexBaseUrl, NAME };

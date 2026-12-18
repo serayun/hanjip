@@ -23,7 +23,7 @@ const TITLE = /^(?:세라톡|가족방|한집) #(\d+)$/;
 
 function createDispatcher({ queue, members, workers = {}, post, workRoot, getMessage = () => null,
   isStopped = () => false, cooldown = {}, now = Date.now, locale = 'en',
-  writeReport = defaultWriteReport, onError = () => {}, defer = fn => setImmediate(fn), timeoutMs = 900000, timeoutFor = null, requireDirect = false, ownerOnly = false, allowBot = () => false,
+  writeReport = defaultWriteReport, onError = () => {}, defer = fn => setImmediate(fn), timeoutMs = 900000, timeoutFor = null, requireDirect = false, ownerOnly = false, allowBot = () => false, chairFor = () => null,
   titleFor = id => '가족방 #' + id, folderFor = null, chatFor = () => false, maxParallel = 3,
   laneOf = () => null, beforeJob = async () => {}, afterJob = async () => '', skipJob = () => false, skipPost = () => false, onAnswered = () => {}, onEnded = () => {},
   paced = () => false, knownSecrets = () => [] } = {}) {
@@ -74,7 +74,9 @@ function createDispatcher({ queue, members, workers = {}, post, workRoot, getMes
     if (env?.room === 'cage') return false; // guest-room text never becomes work
     // Work starts only when this member is addressed directly (@mention or private recipient).
     // The waker also wakes bots for every owner message; that alone must not start a job.
-    if (requireDirect && !(env?.mentions?.includes?.(name) || env?.to?.includes?.(name))) return false;
+    // 예외(12-15 카운슬): 모임이 열려 있으면 방장이 @ 없이 쓴 글은 그 모임 진행자에게 간 것으로 본다(core/meeting.js가 판단)
+    let chair = null; if (requireDirect) try { chair = chairFor(messageId); } catch { chair = null; }
+    if (requireDirect && !(env?.mentions?.includes?.(name) || env?.to?.includes?.(name)) && chair !== name) return false;
     // Only the owner's own message may start paid work. A bot quoting "@일꾼" in prose (or an unknown
     // envelope) must never become a job (seen live: 지니 #862/#867 → queue #2/#3).
     // 예외("구조를 고치자"): 방장이 정해 둔 가족 봇의 직접 부름만, 연결기가 확인한 것(allowBot)에 한해.
@@ -224,7 +226,7 @@ function createDispatcher({ queue, members, workers = {}, post, workRoot, getMes
       const rb = failure ? null : parseResult(outcome?.summary);
       const evFiles = Array.isArray(outcome?.evidence?.changedFiles) ? outcome.evidence.changedFiles.length : null;
       const ra = applyResult(status, rb, evFiles); status = ra.status;
-      const rbNote = failure || chatMode ? '' : !rb ? t('dispatcher.noResult') : ra.why ? t('dispatcher.result.' + ra.why, { files: rb.files ?? 0 }) : '';
+      const rbNote = failure || chatMode ? '' : !rb ? t('dispatcher.noResult') : ra.why ? t('dispatcher.result.' + ra.why, { files: rb.files ?? 0, real: evFiles ?? 0 }) : '';
       // 일 뒤 처리(진행기록·프로젝트 커밋): 실패해도 보고는 그대로. { text, review } — review면 방장 확인을 거치게(GitHub 올리기 전).
       let extra = '';
       try {
@@ -241,7 +243,8 @@ function createDispatcher({ queue, members, workers = {}, post, workRoot, getMes
       try { writeReport(row.folder, result.markdown, row); } catch { /* report file is a convenience copy */ }
       latest = current(actor, row.id) || latest;
       if (latest.status !== 'running') return; // 일 뒤 처리 동안 방장이 취소·일시정지
-      queue.update(actor, { id: row.id, status: failure ? 'review' : status, report: line, expected_updated: latest.updated });
+      const end = timedOut ? 'timeout' : failure ? 'failed' : outcome?.evidence?.review === true ? 'incident' : ra.why ? 'result' : status === 'review' ? 'evidence' : 'done';
+      queue.update(actor, { id: row.id, status: failure ? 'review' : status, report: line, end, expected_updated: latest.updated });
       let answer = !failure && typeof outcome?.summary === 'string' ? clipAnswer(outcome.summary) : '';
       // 방에 올리기 전 열쇠·비밀번호 모양 가리기(Defense Factory: 봇이 부른 일의 답으로 비밀이 새는 길). 값은 어디에도 다시 쓰지 않음
       // 64자 hex는 모양만으로 안 가림(SHA-256 지문 오탐) — 이 집의 실제 열쇠 값이 들어 있을 때만. 다른 열쇠 형식은 모양으로

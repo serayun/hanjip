@@ -13,7 +13,7 @@ test('app council adapter preserves explicit recipients through all three stages
   const wiring = source.match(/const council = (createCouncil\(\{[\s\S]*?\}\));/);
   assert.ok(wiring, 'app council constructor must be exercised');
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'council-wiring-'));
-  t.after(() => fs.rmSync(dir, { recursive: true, force: true }));
+  t.after(() => fs.rmSync(dir, { recursive: true, force: true, maxRetries: 10, retryDelay: 200 }));
   const names = ['Alpha', 'Beta', 'Other'], called = [], explicit = [];
   const rooms = createLocalChannel({ dir, owner: 'Owner', workers: () => names,
     workRoot: path.join(dir, 'work'), onCall: name => called.push(name) });

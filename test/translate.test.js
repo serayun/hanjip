@@ -101,5 +101,5 @@ test('기획실: 파일 없음·깨짐은 빈 목록, 날짜 순, 끝난 것은 
   assert.equal(r.items[0].id, 'c_');
   assert.deepEqual(r.items[1].links, [{ label: 'https://example.com/x', url: 'https://example.com/x' }]);
   assert.equal(r.items[3].date, '');
-  fs.rmSync(dir, { recursive: true, force: true });
+  fs.rmSync(dir, { recursive: true, force: true, maxRetries: 10, retryDelay: 200 });
 });

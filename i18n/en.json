@@ -115,7 +115,7 @@
   "hanjip.noModel": "Could not pick a usable model (check connection and key). Nothing was changed.",
   "keys.removeFailed": "Could not delete the {label} key (in use or no permission). The key is still there.",
   "hanjip.memberAdded": "Added {names} as a SeraTalk bot member. After restarting SeraTalk you can call @{names}.",
-  "agy.off": "⏸ Hanjip doesn't run Antigravity for you (under Google's terms that can get the account suspended). Please give this task to the Antigravity app directly — connect the app to Hanjip over MCP and it can read and post in the Family room (⚙ Settings → Members joining through apps → Copy link).",
+  "agy.off": "⏸ Antigravity CLI was not found on this PC. Give this job to the Antigravity app directly, or find the Antigravity program in ⚙ Settings → Members (Antigravity_CLI_설치.bat).",
   "log.start": "Hanjip started: {members}",
   "log.startNone": "Hanjip started: no members yet",
   "log.ui": "Hanjip window: {url}",
@@ -149,5 +149,7 @@
   "dispatcher.noResult": " · no result line (check yourself whether it finished)",
   "dispatcher.result.fail": " · the member reported \"failed\"",
   "dispatcher.result.partial": " · the member reported \"partly done\"",
-  "dispatcher.result.files": " · the member says it changed {files} file(s), but no file actually changed"
+  "dispatcher.result.files": " · the member says it changed {files} file(s), but no file actually changed",
+  "dispatcher.result.filesMore": " · the member says it changed {files} file(s), but only {real} actually changed",
+  "dispatcher.result.filesHidden": " · the member says no file changed, but {real} file(s) actually changed"
 }

@@ -1,7 +1,7 @@
 'use strict';
 // 한집 바깥 문. 터널(your-door.example)이 가리키는 그 자리(기본 127.0.0.1:8730)에서 연다.
 // 열리는 것만:
-//   POST /mcp/<열쇠>          가족 식구(클라우드 디아·세라·지니·루나…) MCP — 세라톡과 같은 주소·같은 열쇠
+//   POST /mcp/<열쇠>          가족 식구(클라우드 디아·세라·지니…) MCP — 세라톡과 같은 주소·같은 열쇠
 //   POST /mcp + Authorization: Bearer <열쇠>   같은 MCP, 열쇠가 주소에 남지 않는 길(0.29.1)
 //   (0.30) 위 두 MCP 길의 <열쇠> 자리에는 '앱 연결 전용 열쇠'(hall/app-links.js)도 된다 — 새 연결 주소는 이것만 쓴다
 //   POST /api/v1/<도구>       같은 도구를 REST로(Authorization: Bearer <열쇠>)
@@ -16,6 +16,7 @@ const fs = require('node:fs');
 const path = require('node:path');
 const http = require('node:http');
 const crypto = require('node:crypto');
+const { createOAuthDoor } = require('./hall/oauth-door');
 
 const KEY = /^[a-f0-9]{64}$/;
 const PHONE_POST = new Set(['/api/send', '/api/approve', '/api/cancel', '/api/automations/toggle', '/api/read', '/api/board/cal']);
@@ -43,7 +44,7 @@ if(r.ok){location.replace('/m');return;}}catch(e){}
 document.getElementById('msg').textContent='연결 못 했어요. 주소가 만료됐거나 이미 썼어요. PC 한집에서 📱을 다시 눌러 주세요.';};</script></body></html>`;
 // 검토(11-09) 반영: 묶음 호출도 하나하나 상한에 셈, 묶음은 5개까지, 기다리기는 식구당 2개까지, 글쓰기는 식구당 분당 20개
 
-function createDoor({ say = null, hallDir, store, tools, io = fs, log = () => {}, phone = null, uiFile, perMinute = 90, sendsPerMinute = 20, maxWaits = 2, now = Date.now, links = null, urlKey = () => true, roomReply = null, relayStopped = () => false, ext = null, decisions = null, appDecide = () => false, stateKey = crypto.randomBytes(32) } = {}) {
+function createDoor({ say = null, hallDir, store, tools, io = fs, log = () => {}, phone = null, uiFile, perMinute = 90, sendsPerMinute = 20, maxWaits = 2, now = Date.now, links = null, urlKey = () => true, roomReply = null, relayStopped = () => false, ext = null, decisions = null, appDecide = () => false, stateKey = crypto.randomBytes(32), phoneDays = () => 0, oauth = null, oauthMember = () => null, oauthNotify = () => {} } = {}) {
   // 열쇠 목록: hall/members.json (세라톡 .local/members.json 을 이사 도구가 그대로 복사). 바뀌면 다시 읽음.
   const membersFile = path.join(hallDir, 'members.json');
   let cache = { at: 0, list: [] };
@@ -89,7 +90,7 @@ function createDoor({ say = null, hallDir, store, tools, io = fs, log = () => {}
   const access = (who, what) => {
     try {
       try { if (io.statSync(accessFile).size > LOG_MAX) io.renameSync(accessFile, accessFile + '.1'); } catch { /* 없음 */ }
-      io.appendFileSync(accessFile, `${new Date(now()).toISOString()} ${String(who).replace(/[\x00-\x1f]/g, ' ').slice(0, 20)} ${String(what).replace(/[\x00-\x1f]/g, ' ').slice(0, 80)}\n`);
+      io.appendFileSync(accessFile, `${new Date(now()).toISOString()} ${String(who).replace(/[\x00-\x1f]/g, ' ').slice(0, 20)} ${String(what).replace(/[\x00-\x1f]/g, ' ').slice(0, 400)}\n`);
     } catch { /* 기록 실패 무시 */ }
   };
   const safeErr = e => (SAFE_CODES.has(e?.code) ? String(e.message || e.code).replace(/[A-Za-z]:\\[^\s]*/g, '…').slice(0, 300) : '처리하지 못했어');
@@ -134,30 +135,51 @@ function createDoor({ say = null, hallDir, store, tools, io = fs, log = () => {}
   // ---------- 폰 세션(쿠키에는 열쇠가 아니라 무작위 토큰, 파일엔 해시만) ----------
   const sessFile = path.join(hallDir, 'phone-sessions.json');
   const hash = s => crypto.createHash('sha256').update(String(s)).digest('hex');
-  let sessions = {}, sessAt = -1;
-  const loadSess = () => { try { const st = io.statSync(sessFile); if (st.mtimeMs !== sessAt) { sessions = JSON.parse(io.readFileSync(sessFile, 'utf8')) || {}; sessAt = st.mtimeMs; } } catch { if (sessAt !== 0) { sessions = {}; sessAt = 0; } } };
+  let sessions = {}, sessAt = -1, sessBad = false;
+  // 파일이 없으면 빈 목록. 있는데 못 읽으면(sessBad) 들어오는 쪽은 막고(빈 목록), 끊기는 "못 끊었다"고 알린다 — 읽기가 돌아오면 그 폰이 되살아나니까(세라 12-13)
+  const loadSess = () => { try { const st = io.statSync(sessFile); if (st.mtimeMs !== sessAt || sessBad) { sessions = JSON.parse(io.readFileSync(sessFile, 'utf8')) || {}; sessAt = st.mtimeMs; } sessBad = false; }
+    catch (e) { sessBad = e?.code !== 'ENOENT'; if (sessAt !== 0 || sessBad) { sessions = {}; sessAt = sessBad ? -1 : 0; } } };
   // 세션은 방장 열쇠 지문에 묶음 → 열쇠를 바꾸면 폰 로그인도 전부 풀림
   const ownerPrint = () => { const o = members().find(m => m.role === 'owner' && !m.disabled); return o && KEY.test(String(o.key || '')) ? hash('hj-phone:' + o.key).slice(0, 16) : null; };
-  const saveSess = () => { try { io.writeFileSync(sessFile + '.tmp', JSON.stringify(sessions)); io.renameSync(sessFile + '.tmp', sessFile); sessAt = io.statSync(sessFile).mtimeMs; } catch { /* 메모리엔 있음 */ } };
+  // 저장이 됐는지 돌려준다: 끊기는 파일에 적힌 뒤에만 "끊었다"고 말한다(기한 없는 연결이라, 못 적으면 다시 켤 때 되살아난다 — 세라 12-13)
+  const saveSess = () => { try { io.writeFileSync(sessFile + '.tmp', JSON.stringify(sessions)); io.renameSync(sessFile + '.tmp', sessFile); sessAt = io.statSync(sessFile).mtimeMs; return true; } catch { return false; } };
   const COOKIE = '__Host-hj_m';
+  // 폰 연결은 기한 없이("폰 연결에 제한을 두지 말고, 사용자 책임"): 끊을 때까지 간다. 기한을 두고 싶은 집은 설정 door.phoneDays(일)로.
+  // 쿠키는 브라우저가 400일까지만 받아 주므로, 폰 화면을 열 때마다 새로 400일을 준다(쓰는 동안은 안 끊김).
+  const days = () => { const n = Number(phoneDays()); return Number.isFinite(n) && n > 0 ? Math.min(n, 400) : 0; };
+  const alive = s => !!s && (!s.exp || s.exp >= now());
+  const cookieFor = (tok, s) => `${COOKIE}=${tok}; HttpOnly; Secure; SameSite=Lax; Path=/; Max-Age=${s.exp ? Math.max(0, Math.floor((s.exp - now()) / 1000)) : 400 * 86400}`;
   // 연결된 폰 목록(1.9, Orca에서 배움): 기기 이름은 브라우저 문자열에서 운영체제·브라우저 종류만(원문은 안 남김)
   const deviceLabel = ua => { const u = String(ua || '');
     const os = /iPhone|iPad/.test(u) ? 'iPhone/iPad' : /Android/.test(u) ? 'Android' : /Windows/.test(u) ? 'Windows' : /Mac OS X/.test(u) ? 'Mac' : /Linux/.test(u) ? 'Linux' : '';
     const br = /SamsungBrowser/.test(u) ? 'Samsung Internet' : /Edg\//.test(u) ? 'Edge' : /CriOS|Chrome\//.test(u) ? 'Chrome' : /FxiOS|Firefox\//.test(u) ? 'Firefox' : /Safari\//.test(u) ? 'Safari' : '';
     return [os, br].filter(Boolean).join(' · ') || '?'; };
   const phones = {
-    list() { loadSess(); const t = now(); return Object.entries(sessions).filter(([, s]) => s.exp >= t).map(([h, s]) => ({ id: h.slice(0, 12), device: s.device || '?', made: s.made || '', exp: new Date(s.exp).toISOString() })); },
-    revoke(id) { loadSess(); let n = 0; for (const h of Object.keys(sessions)) if (id === 'all' || (/^[a-f0-9]{12}$/.test(String(id)) && h.startsWith(id))) { delete sessions[h]; n++; } if (n) saveSess(); return n; },
+    list() { loadSess(); return Object.entries(sessions).filter(([, s]) => alive(s)).map(([h, s]) => ({ id: h.slice(0, 12), device: s.device || '?', made: s.made || '', exp: s.exp ? new Date(s.exp).toISOString() : '' })); },
+    revoke(id) { loadSess(); if (sessBad) { log('폰 연결 파일을 읽지 못해 끊지 못했어요.'); throw Object.assign(new Error('read'), { code: 'PHONE_SAVE' }); } const before = JSON.stringify(sessions); let n = 0; for (const h of Object.keys(sessions)) if (id === 'all' || (/^[a-f0-9]{12}$/.test(String(id)) && h.startsWith(id))) { delete sessions[h]; n++; }
+      if (n && !saveSess()) { sessions = JSON.parse(before); log('폰 연결 끊기를 파일에 적지 못했어요.'); throw Object.assign(new Error('save'), { code: 'PHONE_SAVE' }); }
+      return n; },
+    // 이 연결(해시)이 지금도 살아 있나 — 폰 알림을 보내기 전에 본다(끊었거나 방장 열쇠가 바뀐 폰에는 안 보냄)
+    alive(h) { loadSess(); const s = sessions[String(h || '')], o = members().find(m => m.role === 'owner' && !m.disabled); return alive(s) && !!o && o.id === s.owner && !!s.print && s.print === ownerPrint(); },
   };
   const cookie = (req, name) => (req.headers.cookie || '').split(';').map(s => s.trim().split('=')).find(([k]) => k === name)?.[1];
   const ownerSession = req => {
     const tok = cookie(req, COOKIE); if (!tok || !/^[a-f0-9]{64}$/.test(tok)) return null;
     loadSess();
-    const s = sessions[hash(tok)]; if (!s || s.exp < now()) return null;
+    const s = sessions[hash(tok)]; if (!alive(s)) return null;
     const owner = members().find(m => m.role === 'owner' && !m.disabled);
     return owner && owner.id === s.owner && s.print && s.print === ownerPrint() ? owner : null;
   };
 
+  // OAuth(12-15, 방장 "마우스 클릭으로 연결"): 앱이 스스로 로그인 → 한집 [허락] 한 번 → 그 식구로 들어옴. 부품 hall/oauth.js, 주소 hall/oauth-door.js
+  const oauthDoor = oauth ? createOAuthDoor({ oauth, ownerSession, defaultMember: oauthMember, log, access, limited, notify: oauthNotify }) : null;
+  const byOAuth = token => {
+    if (!oauthDoor || !/^[A-Za-z0-9_-]{20,100}$/.test(String(token || ''))) return null;
+    const name = oauthDoor.memberOf(token);
+    const m = name && members().find(x => x.name === name && !x.disabled && x.role === 'bot');
+    if (!m) return null;
+    const { key: _k, ...rest } = m; return rest;
+  };
   function send(res, code, body, type = 'application/json; charset=utf-8', extra = {}) {
     res.writeHead(code, { 'Content-Type': type, 'Cache-Control': 'no-store', 'X-Content-Type-Options': 'nosniff', 'X-Frame-Options': 'DENY',
       'Referrer-Policy': 'no-referrer', 'Content-Security-Policy': "default-src 'self'; style-src 'self' 'unsafe-inline'; script-src 'self' 'unsafe-inline'; img-src 'self' data:; frame-ancestors 'none'", ...extra });
@@ -260,6 +282,7 @@ function createDoor({ say = null, hallDir, store, tools, io = fs, log = () => {}
   const server = http.createServer(async (req, res) => {
     try {
       const u = new URL(req.url, 'http://x'), p = u.pathname;
+      if (oauthDoor && await oauthDoor.handle(req, res, p, u, send)) return;
       let mm = p.match(/^\/mcp\/([a-f0-9]{64})\/?$/);
       if (mm) {
         let m = byLink(mm[1]);
@@ -270,10 +293,13 @@ function createDoor({ say = null, hallDir, store, tools, io = fs, log = () => {}
       }
       // 열쇠를 주소에 넣지 않는 길(Defense Factory: /mcp/<열쇠> 주소가 터널·프록시 기록에 남음): POST /mcp + Authorization: Bearer <열쇠>.
       // 머리말을 넣을 수 있는 앱은 이 길을 쓰면 된다. 주소 방식은 머리말을 못 넣는 앱을 위해 남겨 둠.
-      if (p === '/mcp' || p === '/mcp/') {
+      // 열쇠 없는 별명 주소 /mcp/<영문 소문자 이름>(지니 #6115) — /mcp와 똑같이 Bearer로만 들어옴, OAuth가 켜져 있을 때만
+      const alias = oauthDoor ? p.match(/^\/mcp\/([a-z][a-z0-9-]{0,23})\/?$/) : null;
+      if (p === '/mcp' || p === '/mcp/' || alias) {
         const bearer = String(req.headers.authorization || '').replace(/^Bearer\s+/i, '');
-        const m = byLink(bearer) || byKey(bearer);
-        if (!m) { await new Promise(r => setTimeout(r, 300)); return send(res, 401, { error: 'unauthorized' }); }
+        const m = byLink(bearer) || byKey(bearer) || byOAuth(bearer);
+        // 열쇠가 없거나 틀리면 401 + 안내 주소(OAuth가 켜져 있을 때) — 앱이 이걸 보고 스스로 로그인 창을 연다
+        if (!m) { await new Promise(r => setTimeout(r, 300)); return send(res, 401, { error: 'unauthorized' }, undefined, oauthDoor ? oauthDoor.challenge(req, alias ? '/mcp/' + alias[1] : '/mcp') : {}); }
         if (limited(m.id)) return send(res, 429, { error: '너무 자주 불렀어. 잠깐 쉬어.' });
         return await mcp(req, res, m);
       }
@@ -343,10 +369,10 @@ function createDoor({ say = null, hallDir, store, tools, io = fs, log = () => {}
       // ---------- 방장 폰 ----------
       const newSession = (m, how, req) => {
         const tok = crypto.randomBytes(32).toString('hex');
-        loadSess(); for (const [h, s] of Object.entries(sessions)) if (s.exp < now()) delete sessions[h];
-        sessions[hash(tok)] = { owner: m.id, print: ownerPrint(), exp: now() + 30 * 86400e3, made: new Date(now()).toISOString(), how, device: deviceLabel(req?.headers?.['user-agent']) }; saveSess();
+        loadSess(); for (const [h, s] of Object.entries(sessions)) if (!alive(s)) delete sessions[h];
+        const d = days(), s = sessions[hash(tok)] = { owner: m.id, print: ownerPrint(), exp: d ? now() + d * 86400e3 : 0, made: new Date(now()).toISOString(), how, device: deviceLabel(req?.headers?.['user-agent']) }; saveSess();
         access(m.name, 'phone:' + how);
-        return `${COOKIE}=${tok}; HttpOnly; Secure; SameSite=Lax; Path=/; Max-Age=2592000`;
+        return cookieFor(tok, s);
       };
       // 예전 방장 열쇠 주소(/o/…)는 막음(교차 검토): 오래 가는 열쇠가 메신저·기록에 남으면 누구나 새 로그인을 만들 수 있어서.
       // 이미 연결된 폰 쿠키는 그대로. 새 폰은 PC 📱(10분·1회용)로만.
@@ -365,15 +391,20 @@ function createDoor({ say = null, hallDir, store, tools, io = fs, log = () => {}
       }
       if (p === '/m' || p.startsWith('/m/')) {
         const owner = phone && ownerSession(req); if (!owner) return slow404(res);
+        // 기한 없는 연결은 화면을 열 때마다 쿠키를 새로(브라우저의 400일 한도 때문에)
+        const renew = rq => { const tok = cookie(rq, COOKIE), ss = sessions[hash(tok)]; return ss && !ss.exp ? { 'Set-Cookie': cookieFor(tok, ss) } : {}; };
         if (p === '/m' && req.method === 'GET') {
           try {
             let md = ''; try { md = io.readFileSync(path.join(path.dirname(uiFile), '..', 'shared', 'md.js'), 'utf8'); } catch { md = ''; }
             let i18n = ''; try { i18n = io.readFileSync(path.join(path.dirname(uiFile), 'i18n.js'), 'utf8'); } catch { i18n = ''; }
             return send(res, 200, io.readFileSync(uiFile, 'utf8').replace('<script>/*HANJIP_MD*/</script>', () => `<script>${md}</script>`)
-              .replace('<script>/*HANJIP_I18N*/</script>', () => `<script>${i18n}</script>`), 'text/html; charset=utf-8');
+              .replace('<script>/*HANJIP_I18N*/</script>', () => `<script>${i18n}</script>`), 'text/html; charset=utf-8', renew(req));
           } catch { return send(res, 404, 'not found', 'text/plain'); }
         }
-        if (p === '/m/api/logout' && req.method === 'POST') { if (req.headers['x-hanjip-door'] !== '1') return send(res, 403, { error: 'forbidden' }); delete sessions[hash(cookie(req, COOKIE))]; saveSess(); return send(res, 200, { ok: true }, undefined, { 'Set-Cookie': `${COOKIE}=; HttpOnly; Secure; SameSite=Strict; Path=/; Max-Age=0` }); }
+        if (p === '/m/api/logout' && req.method === 'POST') { if (req.headers['x-hanjip-door'] !== '1') return send(res, 403, { error: 'forbidden' });
+          // 파일에 적힌 뒤에만 "로그아웃 됐다"고 답한다(못 적으면 되돌리고 500 — 쿠키도 그대로라 다시 누를 수 있음)
+          { const h = hash(cookie(req, COOKIE)), keep = sessions[h]; delete sessions[h]; if (!saveSess()) { if (keep) sessions[h] = keep; log('폰 로그아웃을 파일에 적지 못했어요.'); return send(res, 500, { error: 'PHONE_SAVE' }); } }
+          return send(res, 200, { ok: true }, undefined, { 'Set-Cookie': `${COOKIE}=; HttpOnly; Secure; SameSite=Strict; Path=/; Max-Age=0` }); }
         if (req.method === 'GET' && /^\/m\/lang\/[a-z]{2}\.json$/.test(p)) { try { return send(res, 200, io.readFileSync(path.join(path.dirname(uiFile), 'lang', p.slice(8))), 'application/json; charset=utf-8'); } catch { return send(res, 404, 'not found', 'text/plain'); } }
         if (req.method === 'GET' && p === '/m/api/state') return send(res, 200, phone.state());
         if (req.method === 'GET' && p === '/m/api/board') { const b = phone.board ? phone.board() : null; return b ? send(res, 200, b) : send(res, 409, { error: 'PACK_OFF' }); }
@@ -384,7 +415,7 @@ function createDoor({ say = null, hallDir, store, tools, io = fs, log = () => {}
           const site = String(req.headers['sec-fetch-site'] || '');
           if (req.headers['x-hanjip-door'] !== '1' || (site && site !== 'same-origin')) return send(res, 403, { error: 'forbidden' });
           const j = await readBody(req, 4000); access(owner.name, 'phone:' + p.slice(7));
-          try { return send(res, 200, p === '/m/api/push-on' ? phone.push.subscribe(j.sub, String(req.headers['user-agent'] || '').slice(0, 60)) : phone.push.unsubscribe(j.endpoint)); }
+          try { return send(res, 200, p === '/m/api/push-on' ? phone.push.subscribe(j.sub, String(req.headers['user-agent'] || '').slice(0, 60), hash(cookie(req, COOKIE))) : phone.push.unsubscribe(j.endpoint)); }
           catch (e) { return send(res, 400, { error: /^[A-Z_]{1,40}$/.test(String(e?.code || '')) ? e.code : 'error' }); }
         }
         if (req.method === 'GET' && p === '/m/api/feed') { const f = phone.feed(String(u.searchParams.get('room') || '')); return f ? send(res, 200, { messages: f }) : send(res, 404, { error: 'room' }); }

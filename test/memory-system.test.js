@@ -18,7 +18,7 @@ function world(t, { on = true, fetch } = {}) {
   const state = { on }, lines = [];
   const memory = createMemorySystem({ dir: path.join(dir, 'memory'), legacy, legacyFile: file, isOn: () => state.on, owner: () => '방장', secretKind, log: l => lines.push(l), fetch,
     setTimer: () => ({ unref() {} }) });
-  t.after(() => { memory.close(); fs.rmSync(dir, { recursive: true, force: true }); });
+  t.after(() => { memory.close(); fs.rmSync(dir, { recursive: true, force: true, maxRetries: 10, retryDelay: 200 }); });
   return { dir, file, legacy, memory, state, lines, db: path.join(dir, 'memory', 'hanjip-memory.sqlite') };
 }
 
@@ -189,7 +189,7 @@ test('한집 전체: 기억 엔진이 기본(플러그인 목록에 없음), 끄
     workers: { 디아: { kind: 'claude-code', exe: path.join(__dirname, 'fake-claude.js'), keepChat: 0 } } }));
   const app = startHanjip({ local, listen: false, log: () => {} });
   await new Promise(r => app.server.listen(0, '127.0.0.1', r));
-  t.after(async () => { app.stop(); await st.close(); fs.rmSync(dir, { recursive: true, force: true }); });
+  t.after(async () => { app.stop(); await st.close(); fs.rmSync(dir, { recursive: true, force: true, maxRetries: 10, retryDelay: 200 }); });
   const port = app.server.address().port;
   const host = `127.0.0.1:${port}`;
   const raw = (p, method = 'GET', body, headers = {}) => new Promise((resolve, reject) => { const r = http.request({ host: '127.0.0.1', port, path: p, method, headers: { host, ...headers } }, res => { let b = ''; res.on('data', c => { b += c; }); res.on('end', () => resolve({ status: res.statusCode, body: b, headers: res.headers })); }); r.on('error', reject); if (body) r.write(body); r.end(); });

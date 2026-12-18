@@ -7,7 +7,9 @@ const HAS_SNS = fs.existsSync(path.join(__dirname, '..', 'plugins', 'sns', 'plug
 
 const members = [{ name: '방장', role: 'owner', key: 'a'.repeat(64) }, { name: '디아', role: 'bot', key: 'b'.repeat(64) },
   { name: '세라', role: 'bot', key: 'c'.repeat(64) }];
-async function until(check, ms = 8000) { const end = Date.now() + ms; while (!(await check())) { if (Date.now() > end) throw new Error('timeout'); await new Promise(r => setTimeout(r, 20)); } }
+// CI(특히 윈도)는 프로그램 하나 띄우는 데 몇 초씩 걸려 8초로는 가끔 모자랐다(12-12 하루 세 번 시간 초과) — CI에서는 넉넉히 기다린다
+const SLOW = process.env.CI ? 3 : 1;
+async function until(check, ms = 8000) { const end = Date.now() + ms * SLOW; while (!(await check())) { if (Date.now() > end) throw new Error('timeout'); await new Promise(r => setTimeout(r, 20)); } }
 
 async function world(t, workers = { 디아: { kind: 'claude-code', exe: path.join(__dirname, 'fake-claude.js') } }, extra0 = {}) {
   const { __start = {}, ...extra } = extra0;
@@ -21,7 +23,7 @@ async function world(t, workers = { 디아: { kind: 'claude-code', exe: path.joi
   const app = startHanjip({ local, listen: false, log: () => {}, ...__start });
   await new Promise(r => app.server.listen(0, '127.0.0.1', r));
   const port = app.server.address().port;
-  t.after(async () => { app.stop(); await st.close(); fs.rmSync(dir, { recursive: true, force: true }); });
+  t.after(async () => { app.stop(); await st.close(); fs.rmSync(dir, { recursive: true, force: true, maxRetries: 10, retryDelay: 200 }); });
   // 0.29 화면 입장: 시작 파일이 하듯 입장권 파일을 읽어 한 번 들어가 쿠키를 받는다. 이후 요청은 그 쿠키를 든다(cookie: '' 로 뺄 수 있음).
   const raw = (p, headers, method = 'GET', body) => new Promise((resolve, reject) => {
     const r = http.request({ host: '127.0.0.1', port, path: p, method, headers }, res => {
@@ -47,7 +49,7 @@ test('방장이 @디아 → 진짜 디아(Claude Code) 일 → 세라톡 답장 
   assert.match(reply.text, /^hello\.txt 만들었어\n\n\(디아 · 바뀐 파일 2 · 작업 #1\)$/); // 가족방 대화 모드: 짧은 꼬리만
   const rows = w.app.queue.list({ id: 'owner', name: '방장', role: 'owner' });
   assert.equal(rows.length, 1, 'bot quote made no job');
-  assert.match(rows[0].folder, /[\\/]family[\\/]m-[0-9a-f]{10}[\\/]\d{4}-\d{2}-\d{2}$/, '가족방 부름은 식구·날짜별 대화 폴더');
+  assert.match(rows[0].folder, /[\\/]family[\\/]m-[0-9a-f]{10}[\\/]home$/, '가족방 부름은 식구의 집 폴더 하나(12-12 한집에서 하나로)');
   assert.equal(fs.readFileSync(path.join(rows[0].folder, 'hello.txt'), 'utf8'), '안녕 윤아');
 });
 
@@ -65,8 +67,10 @@ test('화면: 같은 PC·토큰만, 상태·피드·보내기·비상정지', as
   assert.deepEqual(s.family.map(f => [f.name, f.home, f.hanjip]), [['디아', 'Claude Code', true], ['세라', 'Codex', false]]);
   assert.equal(s.feed.at(-1).text, '안녕 식구들');
   assert.equal(JSON.stringify(s).includes('a'.repeat(64)), false, 'no keys in state');
-  assert.equal((await w.req('/api/send', { method: 'POST', body: JSON.stringify({ text: '@디아 화면에서 보냄' }) })).status, 200);
+  const sentRes = await w.req('/api/send', { method: 'POST', body: JSON.stringify({ text: '@디아 화면에서 보냄' }) });
+  assert.equal(sentRes.status, 200);
   assert.deepEqual(w.st.messages.at(-1), { id: w.st.messages.length, from: '방장', role: 'owner', text: '@디아 화면에서 보냄' });
+  assert.equal(JSON.parse(sentRes.body).id, w.st.messages.at(-1).id, '가족방도 방금 보낸 글 번호를 돌려줌(교차 검토)');
   // 키처럼 보이는 글은 묻기 전엔 안 보냄, 방장이 "그래도 보내기"(force)면 보냄
   const leak = 'sk-proj-' + 'A1b2C3d4E5f6G7h8I9j0K1l2';
   const held = await w.req('/api/send', { method: 'POST', body: JSON.stringify({ text: '이거 써: ' + leak }) });
@@ -105,7 +109,7 @@ test('화면: 같은 PC·토큰만, 상태·피드·보내기·비상정지', as
 });
 
 test('설정 검사: API 모델에 가족 이름 금지, 가족 이름은 그 회사 CLI만', t => {
-  const dir = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), 'cfg-'))); t.after(() => fs.rmSync(dir, { recursive: true, force: true }));
+  const dir = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), 'cfg-'))); t.after(() => fs.rmSync(dir, { recursive: true, force: true, maxRetries: 10, retryDelay: 200 }));
   const put = workers => fs.writeFileSync(path.join(dir, 'hanjip.json'), JSON.stringify({ owner: '방장', workRoot: dir, workers }));
   put({ 일꾼: { kind: 'shell' } }); assert.throws(() => readConfig(dir), { code: 'CONFIG_KIND' });
   put({ 일꾼: { kind: 'api', provider: 'venice', model: 'x' }, 디아: { kind: 'claude-code', exe: '/x' } }); assert.equal(readConfig(dir).owner, '방장');
@@ -137,28 +141,80 @@ test('한집_시작 창 열기: 이미 창이 붙어 있으면 안 열고, 없�
   const runs = [];
   assert.equal(await openWindow({ out: () => {}, run: (...a) => runs.push(a), get: async () => true, waitMs: 500, exists: () => false, spawn: () => { throw new Error('안 엶'); } }), 0);
   assert.equal(runs.length, 0);
-  assert.equal(await openWindow({ out: () => {}, run: (...a) => runs.push(a), get: async () => false, waitMs: 300, exists: () => false, spawn: () => { throw new Error('Edge 없음'); } }), 0);
+  assert.equal(await openWindow({ out: () => {}, run: (...a) => runs.push(a), get: async () => false, up: async () => true, waitMs: 300, exists: () => false, spawn: () => { throw new Error('Edge 없음'); } }), 0);
   assert.equal(runs.length, 1); assert.match(runs[0][1].join(' '), /^\/c start "" http:\/\/127\.0\.0\.1:\d+\/(\?t=[0-9a-f]{48})?$/);
   // 0.29: Edge가 있으면 입장권이 붙은 주소로 앱 창을 띄운다(입장권은 내 계정 전용 파일에서 읽음)
   const d = fs.mkdtempSync(path.join(os.tmpdir(), 'hj-open-')); fs.mkdirSync(path.join(d, 'data'), { recursive: true });
   fs.writeFileSync(path.join(d, 'data', 'open-ticket'), 'ab'.repeat(24) + '\n'); fs.writeFileSync(path.join(d, 'hanjip.json'), JSON.stringify({ port: 8999 }));
   const spawned = [];
-  await openWindow({ env: { HANJIP_LOCAL: d }, out: () => {}, run: () => { throw new Error('cmd 안 씀'); }, get: async () => false, waitMs: 0, exists: () => true, spawn: (...a) => { spawned.push(a); return { unref() {} }; } });
+  await openWindow({ env: { HANJIP_LOCAL: d }, out: () => {}, run: () => { throw new Error('cmd 안 씀'); }, get: async () => false, up: async () => true, waitMs: 0, exists: () => true, spawn: (...a) => { spawned.push(a); return { unref() {} }; } });
   assert.equal(spawned.length, 1); assert.deepEqual(spawned[0][1], [`--app=http://127.0.0.1:8999/?t=${'ab'.repeat(24)}`, '--window-size=1320,860']);
-  fs.rmSync(d, { recursive: true, force: true });
+  fs.rmSync(d, { recursive: true, force: true, maxRetries: 10, retryDelay: 200 });
+});
+
+// 세라 1.14.0 검증 P1: 시작·창 BAT도 진짜 한집 확인 전엔 입장권을 싣지 않는다 — 안 켜짐·다른 프로그램·옛 판이면 창 0개
+test('창 열기: 한집 확인이 끝내 안 되면 브라우저·cmd 아무것도 안 띄우고 1', async () => {
+  const { openWindow, main } = require('../pc/process.cjs');
+  const d = fs.mkdtempSync(path.join(os.tmpdir(), 'hj-open2-')); fs.mkdirSync(path.join(d, 'data'), { recursive: true });
+  fs.writeFileSync(path.join(d, 'data', 'open-ticket'), 'ef'.repeat(24));
+  const sp = [], runs = [], outs = [];
+  for (const posix of [false, true]) {
+    assert.equal(await openWindow({ env: { HANJIP_LOCAL: d }, out: x => outs.push(x), run: (...a) => runs.push(a), get: async () => false, up: async () => false, waitMs: 0, upWaitMs: 50, exists: () => true, posix, spawn: (...a) => { sp.push(a); return { unref() {} }; } }), 1);
+  }
+  assert.equal(sp.length + runs.length, 0); assert.doesNotMatch(outs.join(' '), /\?t=/);
+  // 전용 창이 부르는 이름(url-proven)도 같은 확인을 거친다
+  const o = []; assert.equal(await main(['url-proven'], { env: { HANJIP_LOCAL: d }, out: x => o.push(x), root: d, bootWindow: { up: async () => true } }), 0);
+  assert.match(o[0], /\?t=(ef){24}$/);
+  assert.match(fs.readFileSync(path.join(__dirname, '..', 'desktop', 'src-tauri', 'src', 'main.rs'), 'utf8'), /"pc\/process\.cjs", "url-proven"/);
+  assert.match(fs.readFileSync(path.join(__dirname, '..', 'start.sh'), 'utf8'), /process\.cjs url-proven/);
+  assert.doesNotMatch(fs.readFileSync(path.join(__dirname, '..', 'start.sh'), 'utf8'), /openUrl/);
+  fs.rmSync(d, { recursive: true, force: true, maxRetries: 10, retryDelay: 200 });
+});
+
+// 12-17 전용 창: url 명령은 창을 띄우지 않고 한집이 뜰 때까지 기다렸다가 입장권 주소 한 줄만 낸다
+test('url 명령: 뜨면 입장권 주소 한 줄(창·브라우저 안 엶), 끝내 안 뜨면 1', async () => {
+  const { main, printUrl } = require('../pc/process.cjs');
+  const d = fs.mkdtempSync(path.join(os.tmpdir(), 'hj-url-')); fs.mkdirSync(path.join(d, 'data'), { recursive: true });
+  fs.writeFileSync(path.join(d, 'data', 'open-ticket'), 'cd'.repeat(24)); fs.writeFileSync(path.join(d, 'hanjip.json'), JSON.stringify({ port: 8777 }));
+  let n = 0; const outs = [], sp = [];
+  const code = await main(['url'], { env: { HANJIP_LOCAL: d }, out: x => outs.push(x), root: d, run: () => { throw new Error('안 씀'); }, spawn: (...a) => { sp.push(a); return { unref() {} }; }, bootWindow: { up: async port => { assert.equal(port, 8777); return ++n >= 2; } } });
+  assert.equal(code, 0); assert.deepEqual(outs, [`http://127.0.0.1:8777/?t=${'cd'.repeat(24)}`]); assert.equal(sp.length, 0);
+  const o2 = []; assert.equal(await printUrl({ env: { HANJIP_LOCAL: d }, out: x => o2.push(x), root: d, up: async () => false, waitMs: 50 }), 1);
+  assert.doesNotMatch(o2.join(' '), /\?t=/);
+  fs.rmSync(d, { recursive: true, force: true, maxRetries: 10, retryDelay: 200 });
+});
+
+// 교차 검토 P1: 같은 포트에 다른 프로그램(404·503·가짜 200)이 있으면 입장권을 넘기지 않는다 — 입장권을 아는 한집만 맞는 답을 만든다
+test('url 명령의 한집 확인: 진짜 한집(입장권 HMAC)만 true, 아무 HTTP 응답·가짜 답·입장권 파일 없음은 false', async () => {
+  const http = require('node:http');
+  const { isHanjip } = require('../pc/process.cjs');
+  const { createGate } = require('../core/gate');
+  const d = fs.mkdtempSync(path.join(os.tmpdir(), 'hj-proof-'));
+  const gate = createGate({ dir: path.join(d, 'data'), guard: () => true }); gate.issue();
+  const serve = h => new Promise(r => { const s = http.createServer(h).listen(0, '127.0.0.1', () => r(s)); });
+  const real = await serve((req, res) => { const u = new URL(req.url, 'http://x'); res.writeHead(200, { 'content-type': 'application/json' }); res.end(JSON.stringify({ app: 'hanjip', proof: gate.prove(u.searchParams.get('n')) })); });
+  const e404 = await serve((req, res) => { res.writeHead(404); res.end('nope'); });
+  const e503 = await serve((req, res) => { res.writeHead(503); res.end(); });
+  const fake = await serve((req, res) => { res.writeHead(200); res.end(JSON.stringify({ app: 'hanjip', proof: 'a'.repeat(64) })); });
+  try {
+    assert.equal(await isHanjip(real.address().port, d), true);
+    for (const s of [e404, e503, fake]) assert.equal(await isHanjip(s.address().port, d), false);
+    assert.equal(await isHanjip(real.address().port, path.join(d, 'none')), false);
+    assert.equal(gate.prove('xyz'), ''); assert.equal(gate.prove('0'.repeat(32)).length, 64);
+  } finally { for (const s of [real, e404, e503, fake]) s.close(); fs.rmSync(d, { recursive: true, force: true, maxRetries: 10, retryDelay: 200 }); }
 });
 
 // 1.1.2(19:22): 다른 탭이 한집 화면을 열어 두고 있어도 Hanjip-Window.bat은 창을 연다
 test('한집_창(window-now): 이미 화면이 붙어 있다고 나와도 항상 창을 엶 · 새로 켤 때(window)는 붙은 창이 있으면 안 엶', async () => {
   const { main } = require('../pc/process.cjs');
   const d = fs.mkdtempSync(path.join(os.tmpdir(), 'hj-now-'));
-  const mk = () => { const sp = []; return { sp, o: { env: { HANJIP_LOCAL: d }, out: () => {}, root: d, run: () => {}, spawn: (...a) => { sp.push(a); return { unref() {} }; }, bootWindow: { get: async () => true, exists: () => true } } }; };
+  const mk = () => { const sp = []; return { sp, o: { env: { HANJIP_LOCAL: d }, out: () => {}, root: d, run: () => {}, spawn: (...a) => { sp.push(a); return { unref() {} }; }, bootWindow: { get: async () => true, up: async () => true, exists: () => true } } }; };
   const h = mk(); assert.equal(await main(['window-now'], h.o), 0);
   assert.equal(h.sp.length, 1); assert.match(h.sp[0][1][0], /^--app=http:\/\/127\.0\.0\.1:8740\//);
   const { openWindow } = require('../pc/process.cjs'); const sp2 = [];
   await openWindow({ env: { HANJIP_LOCAL: d }, out: () => {}, run: () => {}, get: async () => true, waitMs: 300, exists: () => true, spawn: (...a) => { sp2.push(a); return { unref() {} }; } });
   assert.equal(sp2.length, 0);
-  fs.rmSync(d, { recursive: true, force: true });
+  fs.rmSync(d, { recursive: true, force: true, maxRetries: 10, retryDelay: 200 });
 });
 
 // 1.1.1: 한집 창 브라우저 고르기 + 윈도 켤 때 창도 열기
@@ -167,7 +223,7 @@ test('한집 창 브라우저: 설정에서 고른 웨일·크롬이 설치돼 �
   const d = fs.mkdtempSync(path.join(os.tmpdir(), 'hj-win-'));
   const env = { HANJIP_LOCAL: d, ProgramFiles: 'C:\\PF', 'ProgramFiles(x86)': 'C:\\PF86', LOCALAPPDATA: 'C:\\LA' };
   const open = async (pref, has) => { fs.writeFileSync(path.join(d, 'prefs.json'), JSON.stringify(pref)); const sp = [];
-    await openWindow({ env, out: () => {}, run: () => { throw new Error('cmd 안 씀'); }, get: async () => false, waitMs: 0, exists: f => has.some(h => String(f).endsWith(h)), spawn: (...a) => { sp.push(a); return { unref() {} }; } });
+    await openWindow({ env, out: () => {}, run: () => { throw new Error('cmd 안 씀'); }, get: async () => false, up: async () => true, waitMs: 0, exists: f => has.some(h => String(f).endsWith(h)), spawn: (...a) => { sp.push(a); return { unref() {} }; } });
     return sp; };
   let sp = await open({ windowBrowser: 'whale' }, ['whale.exe', 'msedge.exe']);
   assert.equal(sp.length, 1); assert.match(sp[0][0], /Naver Whale\\Application\\whale\.exe$/); assert.match(sp[0][1][0], /^--app=http:\/\/127\.0\.0\.1:8740\//);
@@ -175,14 +231,14 @@ test('한집 창 브라우저: 설정에서 고른 웨일·크롬이 설치돼 �
   sp = await open({ windowBrowser: 'chrome' }, ['msedge.exe']); assert.match(sp[0][0], /msedge\.exe$/, '고른 게 없으면 엣지');
   sp = await open({ windowBrowser: 'C:\\evil.exe' }, ['msedge.exe', 'evil.exe']); assert.match(sp[0][0], /msedge\.exe$/, '정해진 이름만');
   sp = await open({}, ['whale.exe', 'msedge.exe']); assert.match(sp[0][0], /msedge\.exe$/, '기본은 엣지');
-  fs.rmSync(d, { recursive: true, force: true });
+  fs.rmSync(d, { recursive: true, force: true, maxRetries: 10, retryDelay: 200 });
 });
 
 test('윈도 켤 때(boot): 한집을 켜고 창도 열되 설정으로 끌 수 있음 · 자동 시작 파일은 boot로, 예전 파일은 한 번 바꿔 줌', async () => {
   const { main } = require('../pc/process.cjs');
   const d = fs.mkdtempSync(path.join(os.tmpdir(), 'hj-boot-')), local = path.join(d, 'local'); fs.mkdirSync(local, { recursive: true });
   const env = { HANJIP_LOCAL: local, APPDATA: path.join(d, 'appdata'), 'ProgramFiles(x86)': 'C:\\PF86' };
-  const mk = () => { const sp = []; return { sp, o: { env, out: () => {}, root: d, node: 'C:\\node\\node.exe', run: () => {}, spawn: (...a) => { sp.push(a); return { unref() {} }; }, bootWindow: { waitMs: 0, get: async () => false, exists: () => true } } }; };
+  const mk = () => { const sp = []; return { sp, o: { env, out: () => {}, root: d, node: 'C:\\node\\node.exe', run: () => {}, spawn: (...a) => { sp.push(a); return { unref() {} }; }, bootWindow: { waitMs: 0, get: async () => false, up: async () => true, exists: () => true } } }; };
   let h = mk(); assert.equal(await main(['boot'], h.o), 0);
   assert.equal(h.sp.length, 2); assert.match(h.sp[0][1][0], /app\.js$/); assert.match(h.sp[1][1][0], /^--app=/);
   fs.writeFileSync(path.join(local, 'prefs.json'), JSON.stringify({ openOnBoot: false }));
@@ -198,7 +254,7 @@ test('윈도 켤 때(boot): 한집을 켜고 창도 열되 설정으로 끌 수 
     fs.writeFileSync(f, other); main(['autostart-refresh'], h.o); assert.equal(fs.readFileSync(f, 'utf8'), other);
   }
   fs.writeFileSync(f, 'rem 사람이 고친 파일\r\n'); main(['autostart-refresh'], h.o); assert.equal(fs.readFileSync(f, 'utf8'), 'rem 사람이 고친 파일\r\n', '모르는 내용은 안 건드림');
-  fs.rmSync(d, { recursive: true, force: true });
+  fs.rmSync(d, { recursive: true, force: true, maxRetries: 10, retryDelay: 200 });
 });
 
 test('한집 켜기: 창 없이 숨어서(windowsHide·detached), 자동 시작도 같은 길', () => {
@@ -247,7 +303,7 @@ test('새 설치: 설정 파일이 없어도 기본 설정으로 켜지고, 식�
   const dir = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), 'hanjip-new-')));
   const local = path.join(dir, 'local');
   const saved = process.env.USERPROFILE; process.env.USERPROFILE = dir;
-  t.after(() => { try { app.stop(); } catch { /* 못 켰으면 없음 */ } if (saved === undefined) delete process.env.USERPROFILE; else process.env.USERPROFILE = saved; fs.rmSync(dir, { recursive: true, force: true }); });
+  t.after(() => { try { app.stop(); } catch { /* 못 켰으면 없음 */ } if (saved === undefined) delete process.env.USERPROFILE; else process.env.USERPROFILE = saved; fs.rmSync(dir, { recursive: true, force: true, maxRetries: 10, retryDelay: 200 }); });
   const app = startHanjip({ local, listen: false, log: () => {} });
   await new Promise(r => app.server.listen(0, '127.0.0.1', r));   // 끄기는 위 정리에서(지우기 전에 — 윈도)
   const cfg = JSON.parse(fs.readFileSync(path.join(local, 'hanjip.json'), 'utf8'));
@@ -264,7 +320,7 @@ test('새 설치 → 새 식구 만들기: 가족방 명단에 열쇠가 생기�
   const dir = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), 'hanjip-new2-')));
   const local = path.join(dir, 'local');
   const saved = process.env.USERPROFILE; process.env.USERPROFILE = dir;
-  t.after(() => { if (saved === undefined) delete process.env.USERPROFILE; else process.env.USERPROFILE = saved; fs.rmSync(dir, { recursive: true, force: true }); });
+  t.after(() => { if (saved === undefined) delete process.env.USERPROFILE; else process.env.USERPROFILE = saved; fs.rmSync(dir, { recursive: true, force: true, maxRetries: 10, retryDelay: 200 }); });
   const { createSettings } = require('../settings');
   startHanjip({ local, listen: false, log: () => {} }).stop();   // 기본 설정·가족방 만들기
   const hall = JSON.parse(fs.readFileSync(path.join(local, 'hall', 'members.json'), 'utf8'));
@@ -299,7 +355,7 @@ test('첫 멤버 부르기: 내 이름 바꾸기와 멤버 만들기를 한 번�
   const dir = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), 'hanjip-new3-')));
   const local = path.join(dir, 'local');
   const saved = process.env.USERPROFILE; process.env.USERPROFILE = dir;
-  t.after(() => { if (saved === undefined) delete process.env.USERPROFILE; else process.env.USERPROFILE = saved; fs.rmSync(dir, { recursive: true, force: true }); });
+  t.after(() => { if (saved === undefined) delete process.env.USERPROFILE; else process.env.USERPROFILE = saved; fs.rmSync(dir, { recursive: true, force: true, maxRetries: 10, retryDelay: 200 }); });
   const { createSettings } = require('../settings');
   startHanjip({ local, listen: false, log: () => {} }).stop();
   const members = () => JSON.parse(fs.readFileSync(path.join(local, 'hall', 'members.json'), 'utf8')).members;
@@ -327,7 +383,7 @@ test('화면 자리를 다른 프로그램이 쓰면 다음 자리로 옮기고 
   startHanjip({ local, listen: false, log: () => {} }).stop();
   const f = path.join(local, 'hanjip.json'), c = JSON.parse(fs.readFileSync(f, 'utf8')); c.port = port; c.door = { enabled: false }; fs.writeFileSync(f, JSON.stringify(c));
   const app = startHanjip({ local, listen: true, log: () => {} });
-  t.after(() => { app.stop(); other.close(); if (saved === undefined) delete process.env.USERPROFILE; else process.env.USERPROFILE = saved; fs.rmSync(dir, { recursive: true, force: true }); });
+  t.after(() => { app.stop(); other.close(); if (saved === undefined) delete process.env.USERPROFILE; else process.env.USERPROFILE = saved; fs.rmSync(dir, { recursive: true, force: true, maxRetries: 10, retryDelay: 200 }); });
   for (let i = 0; i < 40 && app.server.address()?.port !== port + 1; i++) await new Promise(r => setTimeout(r, 100));
   assert.equal(app.server.address()?.port, port + 1);
   assert.equal(JSON.parse(fs.readFileSync(f, 'utf8')).port, port + 1);
@@ -442,7 +498,7 @@ test('화면 입장: 한집을 다시 켜도 들어와 있던 브라우저는 �
   // 잠그지 못하면(다른 계정이 읽을 수 있는 위치) 기록에 주의를 남긴다 — 값은 남기지 않음
   const logs = []; const g3 = createGate({ dir: d, now: () => now, guard: () => false, log: m => logs.push(m) });
   assert.equal(g3.locked(), false); assert.ok(logs.some(m => /잠그지 못했어요/.test(m))); assert.ok(!logs.join(' ').match(/[0-9a-f]{48}/));
-  fs.rmSync(d, { recursive: true, force: true });
+  fs.rmSync(d, { recursive: true, force: true, maxRetries: 10, retryDelay: 200 });
 });
 
 test('화면 입장: 윈도에서는 입장권 파일을 지금 사용자만 읽게 잠근다(icacls), 다른 곳은 0600', () => {
@@ -464,39 +520,55 @@ test('화면 입장: 윈도에서는 입장권 파일을 지금 사용자만 읽
     for (const l of who) assert.ok(l.toLowerCase().includes(me) || /NT AUTHORITY\\SYSTEM|BUILTIN\\Administrators/i.test(l), 'unexpected access: ' + out);
     assert.doesNotMatch(out, /Everyone|Authenticated Users|BUILTIN\\Users/i);
     assert.equal(fs.readFileSync(f, 'utf8'), 'x', '나는 여전히 읽을 수 있음');
-    fs.rmSync(d, { recursive: true, force: true });
+    fs.rmSync(d, { recursive: true, force: true, maxRetries: 10, retryDelay: 200 });
   }
 });
 
-test('앱 몸 먼저: 그 글에 앱 답장이 없으면 CLI 몸이 한 번 대신, 앱이 그 글에 답장하면 CLI 안 깨움', async t => {
-  const w = await world(t, { 디아: { kind: 'claude-code', exe: path.join(__dirname, 'fake-claude.js'), appFirst: 1 } }, { botCalls: { from: [] }, __start: { appFirstUnitMs: 300 } });
+test('한집에서 하나로(12-12): 앱이 듣는 중이어도 한집 안의 몸이 바로 답하고, 앱이 먼저 답한 글엔 또 안 함', async t => {
+  const w = await world(t, { 디아: { kind: 'claude-code', exe: path.join(__dirname, 'fake-claude.js'), appFirst: 1 } }, { botCalls: { from: [] }, __start: { appFirstUnitMs: 60e3, listeningForTest: n => n === '디아' } });
   await new Promise(r => setTimeout(r, 150));
-  const memDir = path.join(w.work, 'memory', '디아'); fs.mkdirSync(memDir, { recursive: true });
-  fs.writeFileSync(path.join(memDir, 'MEMORY.md'), '# 디아 기억장\n\n## 다른 몸이 한 일\n');
-  // 1) 앱이 다른 글만 씀 → 답 아님 → CLI가 대신
+  // 1) 앱이 듣는 중 + 옛 '앱 몸 먼저' 설정이 남아 있어도 기다리지 않고 바로 한집 안의 몸이 답한다
   const m1 = w.st.add('방장', '@디아 a.txt에 하나 써 줘');
-  await new Promise(r => setTimeout(r, 60)); w.st.add('디아', '다른 얘기');
-  await until(() => w.st.messages.some(x => x.from === '디아' && x.reply_to === m1.id), 15000);
-  await until(() => /가족방 #\d+ 부름에 앱 몸이 비어 대신 답함/.test(fs.readFileSync(path.join(memDir, 'MEMORY.md'), 'utf8')), 5000);
-  // 2) 앱이 그 글에 답장 → CLI 안 깨움
-  const before = w.app.queue.list({ id: 'owner', name: '방장', role: 'owner' }).length;
+  await until(() => w.st.messages.some(x => x.from === '디아' && x.reply_to === m1.id), 5000);
+  assert.doesNotMatch(w.st.messages.find(x => x.from === '디아' && x.reply_to === m1.id).text, /CLI 대신/);
+  // 2) 같은 식구가 앱 입구로 그 글에 먼저 답했으면 한집 안의 몸은 같은 글에 또 답하지 않는다
+  await until(() => !w.app.queue.list({ id: 'owner', name: '방장', role: 'owner' }).some(r => r.status === 'running' || r.status === 'queued'), 5000);
+  const before = w.app.queue.list({ id: 'owner', name: '방장', role: 'owner' }).filter(r => r.status === 'done').length;
   const m2 = w.st.add('방장', '@디아 b.txt에 둘 써 줘');
-  await new Promise(r => setTimeout(r, 60)); w.st.add('디아', '응 내가 할게', { reply_to: m2.id });
-  await new Promise(r => setTimeout(r, 900));
-  assert.equal(w.app.queue.list({ id: 'owner', name: '방장', role: 'owner' }).length, before, '앱이 답장했으니 일 없음');
+  w.st.add('디아', '응 내가 할게', { reply_to: m2.id });
+  await new Promise(r => setTimeout(r, 1500));
+  assert.equal(w.st.messages.filter(x => x.from === '디아' && x.reply_to === m2.id).length, 1, '답은 하나');
+  assert.ok(w.app.queue.list({ id: 'owner', name: '방장', role: 'owner' }).filter(r => r.status === 'done').length <= before + 1);
 });
 
-test('앱 몸 먼저: 앱이 듣고만 있고 그 글에 답장이 없으면 CLI 답장과 기억 기록이 한 번(교차 검토)', async t => {
-  const w = await world(t, { 디아: { kind: 'claude-code', exe: path.join(__dirname, 'fake-claude.js'), appFirst: 1 } }, { botCalls: { from: [] }, __start: { appFirstUnitMs: 300, listeningForTest: n => n === '디아' } });
+test('한집에서 하나로(12-12): 가족방과 1:1이 같은 집 폴더, 대화 원본에 적히고 새 세션엔 지난 대화가 이어 붙음', async t => {
+  const w = await world(t, undefined, { botCalls: { from: [] } });
   await new Promise(r => setTimeout(r, 150));
-  const memDir = path.join(w.work, 'memory', '디아'); fs.mkdirSync(memDir, { recursive: true });
-  fs.writeFileSync(path.join(memDir, 'MEMORY.md'), '## 다른 몸이 한 일\n');
-  const m = w.st.add('방장', '@디아 c.txt에 셋 써 줘');
-  await until(() => w.st.messages.some(x => x.from === '디아' && x.reply_to === m.id), 15000);
-  await until(() => /#\d+ 부름에 앱 몸이 비어 대신 답함/.test(fs.readFileSync(path.join(memDir, 'MEMORY.md'), 'utf8')), 5000);
-  await new Promise(r => setTimeout(r, 600));
-  assert.equal(w.st.messages.filter(x => x.from === '디아' && x.reply_to === m.id).length, 1);
-  assert.equal((fs.readFileSync(path.join(memDir, 'MEMORY.md'), 'utf8').match(/대신 답함/g) || []).length, 1);
+  const m1 = w.st.add('방장', '@디아 기억해 줘: 고래 이름은 별빛');
+  await until(() => w.st.messages.some(x => x.from === '디아' && x.reply_to === m1.id));
+  const talkDir = path.join(w.local, 'data', 'talk');
+  await until(() => fs.existsSync(talkDir) && fs.readdirSync(talkDir).length === 1, 5000);
+  const lines = fs.readFileSync(path.join(talkDir, fs.readdirSync(talkDir)[0]), 'utf8').trim().split('\n').map(l => JSON.parse(l));
+  assert.ok(lines.some(e => !e.me && /고래 이름은 별빛/.test(e.text) && e.room === '가족방'), '방장 글이 디아 대화 원본에');
+  assert.ok(lines.some(e => e.me), '디아 답도 대화 원본에');
+  // 세션 번호를 지우면(새 세션) 다음 부름 앞에 지난 대화가 붙는다
+  const rows = w.app.queue.list({ id: 'owner', name: '방장', role: 'owner' });
+  fs.rmSync(path.join(rows[0].folder, '.hanjip', 'chat-session-family.json'), { force: true });
+  const m2 = w.st.add('방장', '@디아 고래 이름 뭐였지?');
+  await until(() => w.st.messages.some(x => x.from === '디아' && x.reply_to === m2.id), 8000);
+  const rows2 = w.app.queue.list({ id: 'owner', name: '방장', role: 'owner' });
+  assert.equal(rows2.at(-1).folder, rows[0].folder, '같은 집 폴더');
+  assert.match(fs.readFileSync(path.join(rows[0].folder, 'handoff.txt'), 'utf8'), /고래 이름은 별빛/, '새 세션 앞에 지난 대화가 이어 붙음');
+});
+
+test('설정: 즉시는 앱으로만·앱 몸 먼저와 같이 못 씀, 저장하면 서로 지움', () => {
+  const { validateConfig } = require('../settings');
+  const base = { owner: '방장', workRoot: path.resolve('/w'), workers: {} };
+  const w = x => ({ ...base, workers: { 디아: { kind: 'claude-code', exe: '', ...x } } });
+  assert.doesNotThrow(() => validateConfig(w({ cliFirst: true })));
+  for (const bad of [{ cliFirst: 'yes' }, { cliFirst: true, appOnly: true }, { cliFirst: true, appFirst: 5 }])
+    assert.throws(() => validateConfig(w(bad)), e => e.code === 'CONFIG_FAMILYCHAT');
+  assert.throws(() => validateConfig({ ...base, workers: { 일꾼: { kind: 'api', cliFirst: true } } }), e => e.code === 'CONFIG_FAMILYCHAT');
 });
 
 test('✍ 피드백 보드: 목록·영상·저장 → 고른 멤버를 방장 이름으로 부름, 플러그인 끄면 막힘', async t => {
@@ -527,4 +599,156 @@ test('✍ 피드백 보드: 목록·영상·저장 → 고른 멤버를 방장 �
   assert.equal(norev.error, 'FEEDBACK_NO_REV');
   await w.req('/api/prefs', { method: 'POST', body: JSON.stringify({ packs: { feedback: false } }) });
   assert.equal((await w.req('/api/feedback')).status, 409);
+});
+
+test('수신 범위(교차 검토): 한집 1:1 방에서 들은 글은 가족방 새 세션 앞에 안 붙고, 세션도 따로', async t => {
+  const w = await world(t, { 디아: { kind: 'claude-code', exe: path.join(__dirname, 'fake-claude.js'), keepChat: 0 } }, { botCalls: { from: [] } });
+  await new Promise(r => setTimeout(r, 150));
+  const room = JSON.parse((await w.req('/api/rooms/create', { method: 'POST', body: JSON.stringify({ kind: 'chat', name: '둘만' }) })).body).room;
+  await w.req('/api/send', { method: 'POST', body: JSON.stringify({ room: room.id, text: '@디아 대화: 우리 둘만 아는 얘기 금고번호칠칠' }) });
+  await until(async () => JSON.parse((await w.req('/api/feed?room=' + room.id)).body).messages.some(m => m.from === '디아'));
+  const m = w.st.add('방장', '@디아 대화 이어서 하자');
+  await until(() => w.st.messages.some(x => x.from === '디아' && x.reply_to === m.id));
+  const home = w.app.queue.list({ id: 'owner', name: '방장', role: 'owner' }).at(-1).folder;
+  assert.match(w.st.messages.find(x => x.from === '디아' && x.reply_to === m.id).text, /^처음 대화/, '가족방은 1:1 세션을 이어 쓰지 않음');
+  let ho = ''; try { ho = fs.readFileSync(path.join(home, 'handoff.txt'), 'utf8'); } catch { ho = ''; }
+  assert.equal(ho.includes('금고번호칠칠'), false, '1:1 글이 가족방 입력에 없음');
+  assert.equal(fs.readdirSync(path.join(home, '.hanjip')).filter(f => /^chat-session/.test(f)).length, 2, '세션 파일은 범위마다');
+  // 귓속말 뒤 가족방: 귓속말 글이 다음 가족방 안내(최근 글)·이어 주기에 안 실림(교차 검토)
+  const wsp = w.st.add('방장', '@디아 대화 귓속말암호구구', { to: ['디아'] });
+  await until(() => w.st.messages.some(x => x.from === '디아' && x.reply_to === wsp.id));
+  assert.deepEqual(w.st.messages.find(x => x.from === '디아' && x.reply_to === wsp.id).to, ['방장'], '귓속말 답은 보낸 사람에게만');
+  fs.rmSync(path.join(home, '.hanjip', 'chat-session-family.json'), { force: true });
+  const m3 = w.st.add('방장', '@디아 대화 다시 가족방');
+  await until(() => w.st.messages.some(x => x.from === '디아' && x.reply_to === m3.id));
+  const guide = fs.readFileSync(path.join(home, 'CLAUDE.md'), 'utf8');
+  let ho3 = ''; try { ho3 = fs.readFileSync(path.join(home, 'handoff.txt'), 'utf8'); } catch { ho3 = ''; }
+  assert.equal((guide + ho3).includes('귓속말암호구구'), false, '귓속말이 가족방 입력에 없음');
+  assert.equal((guide + ho3).includes('금고번호칠칠'), false);
+});
+
+test('조용히 넘기지 않음(12-12): 식구 부름이 하루 상한에 닿으면 그 멤버 이름으로 한 줄, 같은 이유는 하루 한 번', async t => {
+  const w = await world(t, undefined, { botCalls: { from: ['세라'], perDay: 1 } });
+  await new Promise(r => setTimeout(r, 150));
+  const a = w.st.add('세라', '@디아 대화 하나');
+  await until(() => w.st.messages.some(x => x.from === '디아' && x.reply_to === a.id));
+  const b = w.st.add('세라', '@디아 대화 둘');
+  await until(() => w.st.messages.some(x => x.from === '디아' && x.reply_to === b.id && /오늘 상한\(1번\)/.test(x.text)), 5000);
+  const c = w.st.add('세라', '@디아 대화 셋');
+  await new Promise(r => setTimeout(r, 800));
+  assert.equal(w.st.messages.filter(x => x.from === '디아' && /오늘 상한/.test(x.text)).length, 1, '알림은 하루 한 번');
+  assert.equal(w.st.messages.some(x => x.reply_to === c.id), false);
+});
+
+test('구독 멤버는 하루 상한 없음: dailyJobs가 1이어도 공식 프로그램 멤버는 계속 일한다', async t => {
+  const w = await world(t, undefined, { dailyJobs: 1 });
+  await new Promise(r => setTimeout(r, 150));
+  const a = w.st.add('방장', '@디아 대화 하나');
+  await until(() => w.st.messages.some(x => x.from === '디아' && x.reply_to === a.id));
+  const b = w.st.add('방장', '@디아 대화 둘');
+  await until(() => w.st.messages.some(x => x.from === '디아' && x.reply_to === b.id), 8000);
+  assert.equal(w.st.messages.some(x => /오늘 작업 상한/.test(x.text)), false);
+});
+
+test('상한 알림도 귓속말 범위 안에서만(교차 검토): 귓속말 부름이 상한에 닿으면 보낸 이에게만, 전체방엔 안 보임', async t => {
+  const w = await world(t, undefined, { botCalls: { from: ['세라'], perDay: 1 } });
+  await new Promise(r => setTimeout(r, 150));
+  const a = w.st.add('세라', '@디아 대화 하나');
+  await until(() => w.st.messages.some(x => x.from === '디아' && x.reply_to === a.id));
+  const b = w.st.add('세라', '@디아 대화 둘만', { to: ['디아'] });
+  await until(() => w.st.messages.some(x => x.from === '디아' && x.reply_to === b.id && /오늘 상한/.test(x.text)), 5000);
+  const note = w.st.messages.find(x => x.from === '디아' && x.reply_to === b.id);
+  assert.deepEqual(note.to, ['세라'], '세 번째 식구에게는 안 보임');
+});
+
+test('이어 부르기의 끝(교차 검토): 방장의 새 부름 없이 식구끼리 정한 횟수를 넘으면 멈추고, 방장이 부르면 다시 이어짐', async t => {
+  const w = await world(t, undefined, { botCalls: { from: ['세라'], chain: 2 } });
+  await new Promise(r => setTimeout(r, 150));
+  for (const s of ['하나', '둘']) { const m = w.st.add('세라', '@디아 대화 ' + s); await until(() => w.st.messages.some(x => x.from === '디아' && x.reply_to === m.id)); }
+  const c = w.st.add('세라', '@디아 대화 셋');
+  await until(() => w.st.messages.some(x => x.from === '디아' && x.reply_to === c.id && /이어 불러서 여기서 멈춰요/.test(x.text)), 5000);
+  const o = w.st.add('방장', '@디아 대화 방장');
+  await until(() => w.st.messages.some(x => x.from === '디아' && x.reply_to === o.id), 8000);
+  const d = w.st.add('세라', '@디아 대화 넷');
+  await until(() => w.st.messages.some(x => x.from === '디아' && x.reply_to === d.id && !/멈춰요/.test(x.text)), 8000);
+});
+
+test('없는 주소를 브라우저로 열면 날글자 대신 열쇠 없는 안내 화면(12-12 G5), API는 그대로 거절', async t => {
+  const w = await world(t);
+  const page = await w.req('/m', { token: null, cookie: '' });
+  assert.equal(page.status, 403, 'Accept가 없으면(프로그램 호출) 예전처럼');
+  const http = require('node:http');
+  const html = await new Promise((res, rej) => http.get({ host: '127.0.0.1', port: w.port, path: '/m', headers: { accept: 'text/html,application/xhtml+xml' } }, r => { let b = ''; r.on('data', d => b += d); r.on('end', () => res({ status: r.statusCode, body: b, type: r.headers['content-type'] })); }).on('error', rej));
+  assert.equal(html.status, 404); assert.match(html.type, /text\/html/); assert.match(html.body, /<title>Hanjip<\/title>/);
+  assert.equal(html.body.includes(w.app.token), false, '안내 화면에 열쇠 없음');
+  const api = await new Promise((res, rej) => http.get({ host: '127.0.0.1', port: w.port, path: '/api/state', headers: { accept: 'text/html' } }, r => { r.resume(); r.on('end', () => res(r.statusCode)); }).on('error', rej));
+  assert.equal(api, 403);
+});
+
+test('가볍게 깨우기(기억 토대 2단계): 큰 기억장·이어짐이 있어도 안내문 8천 자 안, 최근 일 한 칸 · 끄면 예전 모양', async t => {
+  for (const light of [true, false]) {
+    const w = await world(t, undefined, light ? {} : { memory: { lightWake: false } });
+    const mem = path.join(w.work, 'memory', '디아'); fs.mkdirSync(mem, { recursive: true });
+    const pad = (n, s) => Array.from({ length: n }, (_, i) => `- ${s} ${i} ` + '가'.repeat(90)).join('\n');
+    fs.writeFileSync(path.join(mem, 'MEMORY.md'), ['# 디아 기억장', '## 나는', pad(60, '나는 줄'), '## 지금 결정', '### 한집', '- 폰 연결은 끊을 때까지(방장)', pad(40, '한집'),
+      '### 바뀐 결정', '- 50만원 실험 취소', '## 다른 몸이 한 일', ...Array.from({ length: 15 }, (_, i) => `- 2026-12-13 10:${String(i).padStart(2, '0')} · CLI 몸 · 일 ${i} ` + '라'.repeat(300))].join('\n'));
+    const d = new Date(); const ymd = `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`;
+    const cont = path.join(w.work, '노트', '이어짐'); fs.mkdirSync(cont, { recursive: true });
+    fs.writeFileSync(path.join(cont, ymd + '.md'), Array.from({ length: 14 }, (_, i) => `- ${String(8 + i).padStart(2, '0')}:00 세라·CLI — 일 ${i} ` + '다'.repeat(250)).join('\n') + '\n');
+    for (let i = 0; i < 6; i++) w.st.add('세라', `긴 가족방 글 ${i} ` + '마'.repeat(900));
+    const m = w.st.add('방장', '@디아 한집 폰 연결 다시 봐 줘');
+    await until(() => w.st.messages.some(x => x.from === '디아' && x.reply_to === m.id));
+    const home = w.app.queue.list({ id: 'owner', name: '방장', role: 'owner' }).at(-1).folder;
+    const guide = fs.readFileSync(path.join(home, 'CLAUDE.md'), 'utf8');
+    if (light) {
+      assert.ok([...guide].length <= 8000, `안내문 ${[...guide].length}자`);
+      assert.match(guide, /\n## 최근 일 /); assert.doesNotMatch(guide, /\n## 이어짐 \(/); assert.doesNotMatch(guide, /\n## 가족 전체방 최근 글/);
+      if (!/폰 연결은 끊을 때까지/.test(guide)) fs.writeFileSync('/tmp/claude-0/guide-dump.md', guide);
+      assert.match(guide, /폰 연결은 끊을 때까지/, '이번 글과 맞는 결정 칸'); assert.match(guide, /50만원 실험 취소/);
+      assert.match(guide, /^# 디아 — 한집 작업 폴더 안내\n/, '머리 규칙은 그대로');
+      const rec = fs.readFileSync(path.join(w.local, 'data', 'wake-size.jsonl'), 'utf8').trim().split('\n').map(JSON.parse).at(-1);
+      assert.equal(rec.name, '디아'); assert.ok(rec.guide <= 8000);
+    } else {
+      assert.ok([...guide].length > 12000, `끄면 예전처럼 큼 ${[...guide].length}`);
+      assert.match(guide, /\n## 이어짐 \(/); assert.match(guide, /CLI 몸 · 일 14/);
+    }
+  }
+});
+
+test('집 장부(기억 토대 3단계): 모든 식구 안내문에 같은 장부, [장부] 줄은 방장 글과 글자 그대로일 때만 들어감', async t => {
+  const w = await world(t);
+  const mem = path.join(w.work, 'memory'); fs.mkdirSync(mem, { recursive: true });
+  const file = path.join(mem, '장부.md');
+  fs.writeFileSync(file, '# 집 장부\n## 지금 결정\n### 한집\n- 12-13 폰 연결은 끊을 때까지(방장)\n### 바뀐 결정\n- 50만원 실험 → 12-10 취소\n');
+  const m = w.st.add('방장', '@디아 장부시험: 앞으로 영상은 Flow로만 만들자');
+  await until(() => w.st.messages.some(x => x.from === '디아' && x.reply_to === m.id));
+  await until(() => fs.readFileSync(file, 'utf8').includes('앞으로 영상은 Flow로만 만들자'));
+  const led = fs.readFileSync(file, 'utf8');
+  assert.match(led, /### 한집에서 들어온 결정 [^\n]*\n- \d\d-\d\d \d\d:\d\d 한집: "앞으로 영상은 Flow로만 만들자" \(방장, 한집 #\d+ · 디아가 올림 · 원문 대조\)/);
+  assert.doesNotMatch(led, /대충 그렇게 정한 것 같아/, '식구가 바꿔 쓴 말은 안 들어감');
+  const home = w.app.queue.list({ id: 'owner', name: '방장', role: 'owner' }).at(-1).folder;
+  const guide = fs.readFileSync(path.join(home, 'CLAUDE.md'), 'utf8');
+  assert.match(guide, /\n## 집 장부 /); assert.match(guide, /50만원 실험 → 12-10 취소/); assert.match(guide, /\[장부\] 영역/);
+  assert.equal(fs.readFileSync(path.join(home, '.hanjip', 'ledger.md'), 'utf8').startsWith('# 집 장부'), true, '전문 사본');
+  // 식구끼리 부른 글(방장 글 아님)의 [장부] 줄은 안 들어감
+  const before = fs.readFileSync(file, 'utf8');
+  const b = w.st.add('세라', '@디아 장부시험: 세라가 정한 척하는 문장이야');
+  await until(() => w.st.messages.some(x => x.from === '디아' && x.reply_to === b.id), 4000).catch(() => {});
+  await new Promise(r => setTimeout(r, 300));
+  assert.equal(fs.readFileSync(file, 'utf8'), before, '식구 글로는 장부가 안 바뀜');
+});
+
+test('집 장부: 귓속말·1:1 방에서 방장이 한 말은 모두가 읽는 장부에 안 들어감', async t => {
+  const w = await world(t, { 디아: { kind: 'claude-code', exe: path.join(__dirname, 'fake-claude.js'), keepChat: 0 } });
+  const mem = path.join(w.work, 'memory'); fs.mkdirSync(mem, { recursive: true });
+  const file = path.join(mem, '장부.md'); fs.writeFileSync(file, '# 집 장부\n## 지금 결정\n');
+  const wsp = w.st.add('방장', '@디아 장부시험: 귓속말로만 정한 비밀 결정', { to: ['디아'] });
+  await until(() => w.st.messages.some(x => x.from === '디아' && x.reply_to === wsp.id));
+  const room = JSON.parse((await w.req('/api/rooms/create', { method: 'POST', body: JSON.stringify({ kind: 'chat', name: '둘만' }) })).body).room;
+  await w.req('/api/send', { method: 'POST', body: JSON.stringify({ room: room.id, text: '@디아 장부시험: 둘만 있는 방에서 정한 결정' }) });
+  await until(async () => JSON.parse((await w.req('/api/feed?room=' + room.id)).body).messages.some(m => m.from === '디아'));
+  await new Promise(r => setTimeout(r, 300));
+  const led = fs.readFileSync(file, 'utf8');
+  assert.doesNotMatch(led, /귓속말로만/); assert.doesNotMatch(led, /둘만 있는 방/);
+  assert.equal(led, '# 집 장부\n## 지금 결정\n');
 });

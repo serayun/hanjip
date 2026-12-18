@@ -19,6 +19,10 @@ move ".hanjip-link-tmp\.git" ".git" >nul || (echo Could not move the link folder
 attrib +h ".git" >nul 2>nul
 rmdir ".hanjip-link-tmp"
 git reset --quiet --mixed HEAD
+rem Files you changed by hand are kept first, so linking never erases them: git stash saves every file that differs.
+git diff --quiet || git -c user.name=Hanjip -c user.email=hanjip@localhost stash push --quiet -m "Hanjip: this folder before linking" || (echo Could not keep your changed files, so nothing was replaced. Ask in the Hanjip Forum tab - Copy status info. & pause & exit /b 1)
+git diff --quiet || (echo Changed files are still here, so nothing was replaced. Ask in the Hanjip Forum tab - Copy status info. & pause & exit /b 1)
+git stash list | findstr /c:"this folder before linking" >nul && echo Files that differed from GitHub were kept. To see them: git stash show -p
 git checkout --quiet -- .
 :status
 echo.

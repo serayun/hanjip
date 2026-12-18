@@ -62,7 +62,7 @@ test('report redacts model secrets, quoted fields, command assignments and flag 
   assert.ok(!r.markdown.includes(token)); assert.ok(!r.markdown.includes(fake)); assert.equal(JSON.stringify(e), before);
 });
 test('review exits require live owner or trusted configured reviewer, never assignee assertion', t => {
-  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'report-queue-')); t.after(() => fs.rmSync(dir, { recursive: true, force: true }));
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'report-queue-')); t.after(() => fs.rmSync(dir, { recursive: true, force: true, maxRetries: 10, retryDelay: 200 }));
   const owner = { id: 'o', name: 'Owner', role: 'owner' }, bot = { id: 'b', name: 'Bot', role: 'bot' }, reviewer = { id: 'r', name: 'Reviewer', role: 'bot' };
   const members = [owner, bot, reviewer], q = createQueue(dir, () => members, { isReviewer: m => m.id === reviewer.id });
   const make = () => { let row = q.add(bot, { title: 'fake', assignee: bot.name, folder: 'fake' }); row = q.update(bot, { id: row.id, expected_updated: row.updated, status: 'running' }); return q.update(bot, { id: row.id, expected_updated: row.updated, status: 'review', report: 'fake.md' }); };
@@ -78,7 +78,7 @@ test('review exits require live owner or trusted configured reviewer, never assi
 test('reviewer callback must synchronously return literal true', t => {
   const owner = { id: 'o', name: 'Owner', role: 'owner' }, bot = { id: 'b', name: 'Bot', role: 'bot' };
   for (const isReviewer of [async () => false, () => 'true', () => 1, () => ({ approved: true })]) {
-    const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'review-deny-')); t.after(() => fs.rmSync(dir, { recursive: true, force: true }));
+    const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'review-deny-')); t.after(() => fs.rmSync(dir, { recursive: true, force: true, maxRetries: 10, retryDelay: 200 }));
     const q = createQueue(dir, () => [owner, bot], { isReviewer });
     let row = q.add(bot, { title: 'fake', assignee: bot.name, folder: 'fake' });
     row = q.update(bot, { id: row.id, expected_updated: row.updated, status: 'running' });

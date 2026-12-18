@@ -11,7 +11,7 @@ test('API 멤버: 키 있는 공급자만, 명단에 열쇠 생기고 일꾼은 
   const dir = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), 'hanjip-apim-')));
   const local = path.join(dir, 'local');
   const saved = process.env.USERPROFILE; process.env.USERPROFILE = dir;
-  t.after(() => { if (saved === undefined) delete process.env.USERPROFILE; else process.env.USERPROFILE = saved; fs.rmSync(dir, { recursive: true, force: true }); });
+  t.after(() => { if (saved === undefined) delete process.env.USERPROFILE; else process.env.USERPROFILE = saved; fs.rmSync(dir, { recursive: true, force: true, maxRetries: 10, retryDelay: 200 }); });
   startHanjip({ local, listen: false, log: () => {} }).stop();
   const have = new Set(['anthropic']);
   const keyStore = { has: n => have.has(n), setValue: () => {}, remove: () => false, read: () => 'x' };

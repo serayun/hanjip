@@ -24,7 +24,7 @@ function createAttend({ name, owner, mode = () => 'off', converse, post, recent 
 
   function feed(ev) {
     if (!ev || ev.type !== 'message' || ev.room === 'cage' || ev.from === name) return false;
-    if (Array.isArray(ev.to) && ev.to.length && !ev.to.includes(name)) return false;   // 남들끼리 비밀 글은 못 봄
+    if (Array.isArray(ev.to) && ev.to.length) return false;   // 귓속말은 계속 참여에 싣지 않음: 남들끼리 글은 못 보고, 나에게 온 귓속말은 한 번 깨우기가 받는 사람을 지켜 답함(교차 검토)
     const byOwner = ev.from === owner;
     if (byOwner) lastOwner = now();
     if (!active()) { buf = []; primed = false; return false; }

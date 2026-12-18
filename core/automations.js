@@ -16,7 +16,7 @@ const DOW = ['일', '월', '화', '수', '목', '금', '토'];
 // 기본 세트(방장이 고르면 칸이 채워짐 — 바꿔도 됨). 숫자·사실은 직접 확인한 것만, 공개는 방장 승인.
 const TEMPLATES = Object.freeze([
   { id: 'briefing', icon: '☀️', name: '아침 브리핑', member: '디아', web: true, schedule: { kind: 'daily', time: '08:00' },
-    prompt: '아침 브리핑을 써 줘. ① 오늘 AI·테크 주요 소식 5개(출처 링크, 확인한 것만) ② 한집 검토함·진행기록에서 오늘 이어서 할 일 ③ 한 줄 응원. 결과는 briefing.md에 저장하고 답에는 요약만.' },
+    prompt: '아침 브리핑을 써 줘. ① 오늘 AI·테크 주요 소식 5개(출처 링크, 확인한 것만) ② 한집이 같이 넘겨준 상황 요약(검토함·할 일)에서 오늘 이어서 할 일 — 한집 기록 파일은 열 수 없으니 열려고 하지 말고, 요약에 없는 건 "요약에 없음"으로 ③ 한 줄 응원. 결과는 briefing.md에 저장하고 답에는 요약만.' },
   { id: 'news', icon: '📰', name: '뉴스·트렌드 정리', member: '디아', web: true, schedule: { kind: 'weekdays', time: '10:00' },
     prompt: '이 주제의 최근 24시간 소식을 정리해 줘: AI 영상 생성·유튜브 쇼츠 트렌드. 기사마다 제목·출처 링크·한 줄 요약·우리 채널에 쓸 만한 점. 추측과 확인한 사실을 나눠 적어. news-날짜.md로 저장.' },
   { id: 'remind', icon: '⏰', name: '리마인더', member: '', web: false, schedule: { kind: 'monthly', time: '09:00', dom: 25 },

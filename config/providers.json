@@ -6,6 +6,7 @@
     { "name": "openai", "label": "OpenAI", "baseUrl": "https://api.openai.com/v1" },
     { "name": "anthropic", "label": "Anthropic", "baseUrl": "https://api.anthropic.com/v1" },
     { "name": "xai", "label": "xAI", "baseUrl": "https://api.x.ai/v1" },
-    { "name": "gemini", "label": "Google Gemini", "baseUrl": "https://generativelanguage.googleapis.com/v1beta/openai" }
+    { "name": "gemini", "label": "Google Gemini", "baseUrl": "https://generativelanguage.googleapis.com/v1beta/openai" },
+    { "name": "vertex", "label": "Google Vertex AI (GCP 크레딧)", "baseUrl": "https://aiplatform.googleapis.com/v1" }
   ]
 }

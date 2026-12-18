@@ -11,7 +11,7 @@ const { toIcs } = require('../plugins/board/ics');
 const MEMBERS = [{ id: 'o', name: '방장', role: 'owner', key: 'a'.repeat(64) }];
 
 async function setup(t, { on = () => true, perMinute = 90 } = {}) {
-  const d = fs.mkdtempSync(path.join(os.tmpdir(), 'hj-bdoor-')); t.after(() => fs.rmSync(d, { recursive: true, force: true }));
+  const d = fs.mkdtempSync(path.join(os.tmpdir(), 'hj-bdoor-')); t.after(() => fs.rmSync(d, { recursive: true, force: true, maxRetries: 10, retryDelay: 200 }));
   fs.writeFileSync(path.join(d, 'members.json'), JSON.stringify({ members: MEMBERS }));
   const store = createStore(path.join(d, 'data'));
   const tools = createTools(store, () => []);

@@ -10,11 +10,12 @@ function createFakeSeratalk(members) {
     let head = `#${m.id} · 11-08 16:50 · ${m.from} (${label(m.role)})`;
     if (m.to) head += ` → ${m.to.join(', ')} (비공개)`;
     if (m.reply_to) head += ` · #${m.reply_to}에 답장`;
+    if (m.room === 'cage') head += ' · 격리방';
     return head + '\n' + m.text.split('\n').map(l => '  | ' + l).join('\n');
   };
-  function add(fromName, text, { to, reply_to } = {}) {
+  function add(fromName, text, { to, reply_to, room } = {}) {
     const who = members.find(m => m.name === fromName);
-    const m = { id: messages.length + 1, from: who.name, role: who.role, text, ...(to?.length ? { to: to.filter(n => n !== who.name) } : {}), ...(reply_to ? { reply_to } : {}) };
+    const m = { id: messages.length + 1, from: who.name, role: who.role, text, ...(to?.length ? { to: to.filter(n => n !== who.name) } : {}), ...(reply_to ? { reply_to } : {}), ...(room ? { room } : {}) };
     if (m.to && !m.to.length) delete m.to;
     messages.push(m); return m;
   }

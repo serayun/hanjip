@@ -27,9 +27,13 @@ function createMediatedWorker({ readMessage, permissions, chat, locale = 'en', s
       result = await runLoop({ ...chat, locale, signal, executeTool: tools.executeTool,
         prompt: `[가족방 #${messageId} · ${String(message.from || '?')}]\n${message.text}` });
     } finally { tools.close(); }
+    // 빈 답 + 바뀐 파일 없음은 "완료"가 아니다(23:13 1차 시험: 클로드가 빈손으로 완료 표시)
+    if (!String(result?.text || '').trim() && !tools.evidence().changedFiles.length) throw Object.assign(new Error(), { code: 'WORKER_EMPTY' });
     const evidence = tools.evidence(), after = before?.sha ? await take('after', before.sha, evidence.changedFiles) : undefined;
-    return { summary: result.text, evidence: {
-      changedFiles: evidence.changedFiles, commands: [], review: evidence.status === 'review' || !!after?.missing?.length,
+    // 한도로 끝까지 못 한 답: 부분 답은 남기고, 첫 줄 표시로 자동 진행이 체크하지 않게(교차 검토 P1-1)
+    const summary = result.incomplete && !/^\s*⛔ 한도로 멈춤/.test(result.text) ? `⛔ 한도로 멈춤 — 끝까지 못 했어요\n${result.text}` : result.text;
+    return { summary, evidence: {
+      changedFiles: evidence.changedFiles, commands: [], review: evidence.status === 'review' || !!after?.missing?.length || result.incomplete === true,
       startSha: before?.sha, endSha: after?.sha, addedLines: after?.added, deletedLines: after?.deleted,
       model: chat.model, tokens: result.reservedTokens } };
   };
