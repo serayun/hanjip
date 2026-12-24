@@ -58,7 +58,14 @@ function stageHanjip() {
   const dest = path.join(BUILD, 'hanjip');
   fs.rmSync(dest, { recursive: true, force: true });
   // 공개판 만들기는 빈 폴더를 원한다. 개인 표시가 하나라도 있으면 0이 아닌 값으로 끝난다 → 여기서 멈춤.
-  execFileSync(process.execPath, [path.join(ROOT, 'pc', 'public-export.cjs'), dest], { stdio: 'inherit' });
+  const exporter = path.join(ROOT, 'pc', 'public-export.cjs');
+  if (fs.existsSync(exporter)) execFileSync(process.execPath, [exporter, dest], { stdio: 'inherit' });
+  else {
+    // 공개 저장소에서 만들 때(12-24): 이미 공개판이라 올라간 파일(git ls-files)만 그대로 복사한다.
+    const files = execFileSync('git', ['ls-files', '-z'], { cwd: ROOT, encoding: 'utf8', maxBuffer: 1 << 26 }).split('\0').filter(Boolean);
+    if (!files.includes('app.js')) throw new Error('git ls-files에 app.js가 없어요 — 저장소에서 돌려 주세요');
+    for (const f of files) { const to = path.join(dest, f); fs.mkdirSync(path.dirname(to), { recursive: true }); fs.copyFileSync(path.join(ROOT, f), to); }
+  }
   for (const x of ['desktop', 'test', '.github']) fs.rmSync(path.join(dest, x), { recursive: true, force: true });
   if (!fs.existsSync(path.join(dest, 'app.js')) || !fs.existsSync(path.join(dest, 'pc', 'process.cjs'))) throw new Error('공개판에 app.js·pc/process.cjs가 없어요');
   console.log('한집 공개판 → ' + path.relative(ROOT, dest));
