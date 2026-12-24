@@ -1,0 +1,11 @@
+{
+  "manifest_version": 3,
+  "name": "한집으로 보내기",
+  "version": "1.0.0",
+  "description": "보고 있는 페이지·고른 글을 한집 가족방으로 보내고, 가족방 최근 글·할 일을 봐요. 이 PC의 한집(127.0.0.1)에만 연결해요.",
+  "permissions": ["contextMenus", "storage", "activeTab", "scripting"],
+  "host_permissions": ["http://127.0.0.1/*"],
+  "background": { "service_worker": "background.js" },
+  "action": { "default_title": "한집", "default_popup": "popup.html" },
+  "options_page": "options.html"
+}

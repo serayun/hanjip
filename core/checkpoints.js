@@ -14,7 +14,9 @@ function createCheckpoints({ io = fs, file, evidence, now = Date.now, max = 300 
   try { all = JSON.parse(io.readFileSync(file, 'utf8')) || {}; } catch { all = {}; }
   const save = () => {
     if (!file) return;
-    const ids = Object.keys(all).map(Number).sort((a, b) => a - b);
+    // 오래된 것부터 지운다 — 번호 순이 아니라 남긴 시각 순(카운슬 P1: 작업실 합치기 번호는 큰 무작위 수라 번호 순이면 엉뚱한 기록이 먼저 지워졌음)
+    const t = id => { const v = Date.parse(all[id]?.at); return Number.isFinite(v) ? v : 0; };
+    const ids = Object.keys(all).sort((a, b) => t(a) - t(b) || Number(a) - Number(b));
     for (const id of ids.slice(0, Math.max(0, ids.length - max))) delete all[id];
     io.mkdirSync(path.dirname(file), { recursive: true });
     io.writeFileSync(file + '.tmp', JSON.stringify(all, null, 1)); io.renameSync(file + '.tmp', file);
@@ -46,7 +48,8 @@ function createCheckpoints({ io = fs, file, evidence, now = Date.now, max = 300 
     return { restored: r.restored, conflicts: r.conflicts };
   }
 
-  return Object.freeze({ record, info, undo });
+  const folderOf = id => (all[id] && typeof all[id].folder === 'string' ? all[id].folder : null);
+  return Object.freeze({ record, info, undo, folderOf });
 }
 
 module.exports = { createCheckpoints };

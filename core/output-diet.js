@@ -1,16 +1,9 @@
 'use strict';
 const { stripVTControlCharacters } = require('node:util');
 const { createTranslator } = require('../shared/i18n');
+const { redactForLog: redact } = require('../shared/secret-guard');
 const bytes = text => Buffer.byteLength(text, 'utf8');
 const errorLine = /Error|FAIL|Traceback|not ok|AssertionError/i;
-function redact(text) {
-  return String(text)
-    .replace(/-----BEGIN [^-]*PRIVATE KEY-----[\s\S]*?(?:-----END [^-]*PRIVATE KEY-----|$)/g, '[REDACTED]')
-    .replace(/\b(?:sk-[a-zA-Z0-9_-]{16,}|gh[pousr]_[a-zA-Z0-9]{20,}|github_pat_[a-zA-Z0-9_]{20,}|AKIA[A-Z0-9]{16})\b/g, '[REDACTED]')
-    .replace(/\beyJ[A-Za-z0-9_-]+\.[A-Za-z0-9_-]+\.[A-Za-z0-9_-]+\b/g, '[REDACTED]')
-    .replace(/((?:api[_-]?key|(?:access[_-]?)?token|password|secret|authorization)["']?\s*[=:]\s*)(["'])(?:\\.|(?!\2)[^\\])*?\2/gi, '$1"[REDACTED]"')
-    .replace(/((?:api[_-]?key|(?:access[_-]?)?token|password|secret|authorization)["']?\s*[=:]\s*["']?)(?:(?:Bearer|Basic|Token)\s+)?[^\s"',;]+/gi, '$1[REDACTED]');
-}
 function prefix(text, budget) {
   let result = '', size = 0;
   for (const char of text) { const n = bytes(char); if (size + n > budget) break; result += char; size += n; }

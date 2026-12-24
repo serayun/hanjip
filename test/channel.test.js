@@ -162,3 +162,34 @@ test('타이머는 울리면 빠지고 쌓이지 않음(지니 12-15 감사), st
   ch.stop();
   assert.equal(ch.pendingTimers(), 0);
 });
+
+test('@모두(리나 카운슬 2회차): 방장 글이면 모든 멤버를 부르고, 멤버 글의 @모두로는 아무도 안 깨움', async t => {
+  assert.deepEqual(mentions('@모두 같이 얘기하자', ['디아', '세라'], { everyone: true }), ['디아', '세라']);
+  assert.deepEqual(mentions('@모두 같이 얘기하자', ['디아', '세라']), [], '허락 없으면 그냥 글');
+  assert.deepEqual(mentions('@모두들 안녕', ['디아', '세라'], { everyone: true }), [], '@모두들은 부름이 아님');
+  assert.deepEqual(mentions('@all hi', ['디아', '세라'], { everyone: true }), ['디아', '세라'], '영어로는 @all');
+  assert.deepEqual(mentions('@allison hi', ['디아', '세라'], { everyone: true }), []);
+  const st = createFakeSeratalk(members); const url = await st.listen(); t.after(st.close);
+  const calls = [];
+  const ch = createSeratalkChannel({ url, keyFor, owner: '방장', workers: ['디아', '일꾼'], botCallers: ['세라'], onCall: (n, id) => calls.push([n, id]) });
+  await ch.poll('디아', { first: true }); await ch.poll('일꾼', { first: true });
+  const a = st.add('방장', '@모두 오늘 어땠어?');
+  st.add('세라', '@모두 나도 궁금해');
+  await ch.poll('디아'); await ch.poll('일꾼');
+  assert.deepEqual(calls.sort(), [['디아', a.id], ['일꾼', a.id]]);
+});
+
+test('방장 @모두·@all은 봉투에도 모든 멤버가 적힌다 — 일 나누기가 봉투만 보고 깨움(12-20 #6638·#6639)', async t => {
+  const st = createFakeSeratalk(members); const url = await st.listen(); t.after(st.close);
+  const calls = [];
+  const ch = createSeratalkChannel({ url, keyFor, owner: '방장', workers: ['디아', '일꾼'], onCall: (n, id) => calls.push([n, id]) });
+  await ch.poll('디아', { first: true }); await ch.poll('일꾼', { first: true });
+  const a = st.add('방장', '@all 출근합니다');
+  const b = st.add('방장', '@모두 출근합니다');
+  const c = st.add('세라', '@모두 같이 놀자');   // 멤버 글의 @모두는 부름 아님
+  await ch.poll('디아'); await ch.poll('일꾼');
+  assert.deepEqual(ch.envelope(a.id).mentions, ['디아', '일꾼']);
+  assert.deepEqual(ch.envelope(b.id).mentions, ['디아', '일꾼']);
+  assert.deepEqual(ch.envelope(c.id).mentions, []);
+  assert.deepEqual(calls.filter(x => x[1] !== c.id).length, 4);
+});

@@ -197,7 +197,7 @@
       if (picks.some(p => p.v === 'fix' && !String(p.note || '').trim())) return say(tr('수정을 고른 줄에는 무엇을 바꿀지 적어 주세요.'));
       b.disabled = true;
       const owner = typeof S !== 'undefined' && S ? S.owner : '';
-      const text = F.report(cur.spec, picks, cur.from && cur.from !== owner ? cur.from : '');
+      const text = F.report(cur.spec, picks, cur.from && cur.from !== owner ? cur.from : '', window.HJ_LANG);
       const r = await api('/api/send', 'POST', { room: typeof ROOM !== 'undefined' ? ROOM : '', text, replyTo: cur.id }).catch(() => ({ error: 'network' }));
       if (r && r.error) { b.disabled = false; return say(typeof errText === 'function' ? errText(r) : tr('보내지 못했어요. 다시 눌러 주세요.')); }
       try { localStorage.removeItem(key(cur.id)); } catch { /* 무시 */ }
@@ -220,7 +220,7 @@
   // 입력칸 단추: 보낼 글 앞에 요청 표시를 붙인다(그 글에만 흐름 설명서 쓰는 법이 실려 간다)
   window.hjFlowAsk = function () {
     const box = document.getElementById('msg'); if (!box) return;
-    if (!F.asks(box.value)) box.value = F.MARK + ': ' + box.value;
+    if (!F.asks(box.value)) box.value = F.mark(window.HJ_LANG) + ': ' + box.value;
     box.focus(); box.setSelectionRange(box.value.length, box.value.length);
     box.dispatchEvent(new Event('input', { bubbles: true }));
   };

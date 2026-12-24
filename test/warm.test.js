@@ -92,7 +92,7 @@ test('대기형이 아니면(가족 전체방·작업) 지금처럼 한 번 켜�
   assert.equal(r.summary, 'hello.txt 만들었어'); assert.equal(s.starts().length, 0);
 });
 
-test('디아(Claude Code) 1:1 대기형: 한 번 켜서 이어서, 권한 제한 그대로, 가족방 새 글은 이어진 턴에만 붙임', async t => {
+test('디아(Claude Code) 1:1 대기형: 한 번 켜서 이어서, 방장 일과 같은 권한, 가족방 새 글은 이어진 턴에만 붙임', async t => {
   const dir = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), 'warmc-')));
   const folder = path.join(dir, 'chat-디아'); const texts = { 1: '안녕 디아', 2: '아까 뭐랬지' }; const seen = [];
   const run = createCliWorker({ kind: 'claude-code', name: '디아', exe: path.join(__dirname, 'fake-claude-stream.js'), evidence: createGitEvidence(), tmpDir: dir,
@@ -107,7 +107,7 @@ test('디아(Claude Code) 1:1 대기형: 한 번 켜서 이어서, 권한 제한
   assert.equal(st.length, 1);
   const args = st[0];
   assert.ok(args.includes('--verbose') && args[args.indexOf('--permission-mode') + 1] === 'acceptEdits');
-  assert.ok(args[args.indexOf('--disallowedTools') + 1].includes('Bash'));
+  assert.ok(args[args.indexOf('--allowedTools') + 1].includes('Bash'), '대기형도 같은 권한');
   assert.ok(!args.some(x => DANGER.test(x)));
   assert.equal(JSON.parse(fs.readFileSync(path.join(folder, '.hanjip', 'chat-session-family.json'), 'utf8')).id, 'sess-claude-1');
 });

@@ -8,6 +8,10 @@ process.stdin.on('end', () => {
   // 한집이 새 세션 앞에 붙인 지난 대화(12-12)는 남겨 두고 떼어 낸 뒤 원래 글로 행동한다
   if (input.startsWith('## 지난 대화')) { const cut = input.indexOf('\n---\n'); fs.writeFileSync('handoff.txt', input.slice(0, cut)); input = input.slice(cut + 5); }
   if (/잠깐 멈춰/.test(input)) return setTimeout(() => {}, 60000); // 오래 걸리는 일
+  if (/쪼개서/.test(input)) {   // #106: 한글 한 글자의 바이트가 두 조각으로 나뉘어 도착
+    const b = Buffer.from(JSON.stringify({ type: 'result', is_error: false, result: '가나다라마바사' }) + '\n'), at = b.indexOf(Buffer.from('다')) + 1;
+    process.stdout.write(b.subarray(0, at)); return void setTimeout(() => process.stdout.write(b.subarray(at)), 250);
+  }
   if (/이상한 출력/.test(input)) { process.stdout.write('not json'); return; }
   const line = o => process.stdout.write(JSON.stringify(o) + '\n');
   if (/빈결과/.test(input)) {   // 교차 검토: 답이 비어도 생각·도구 출력이 새지 않게
@@ -38,6 +42,7 @@ process.stdin.on('end', () => {
     return;
   }
   if (/로그인 안 됨/.test(input)) { process.stdout.write(JSON.stringify({ type: 'result', is_error: true, result: 'Not logged in · Please run /login' })); process.exitCode = 1; return; }
+  if (/인터넷 끊김/.test(input)) { process.stdout.write(JSON.stringify({ type: 'result', is_error: true, result: 'API Error: Connection refused — a firewall or proxy may be blocking it (ECONNREFUSED)' })); process.exitCode = 1; return; }
   if (/괄호 실패/.test(input)) { process.stdout.write(JSON.stringify({ type: 'result', is_error: true, result: '(중간) 못 했어' })); process.exitCode = 1; return; }
   if (/실패/.test(input)) { process.stdout.write(JSON.stringify({ type: 'result', is_error: true, result: '못 했어' })); process.exitCode = 1; return; }
   fs.writeFileSync('hello.txt', '안녕 윤아');

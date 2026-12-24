@@ -80,7 +80,7 @@ test('토큰 한도는 미리 잡은 어림값이 아니라 실제로 쓴 토큰
 test('기본 한도는 넉넉하게, 기본 비용 상한도', () => {
   const { apiMaxCost } = require('../core/api-limits');
   assert.ok(API_LIMIT_DEFAULTS.outputTokens >= 16000 && API_LIMIT_DEFAULTS.steps >= 40);
-  assert.strictEqual(apiMaxCost({}), 20); assert.strictEqual(apiMaxCost({ maxCost: 5 }), 5);
+  assert.ok(apiMaxCost({}) >= 1e9, '"다 풀어": 돈 상한은 회사 콘솔'); assert.strictEqual(apiMaxCost({ maxCost: 5 }), 5);
 });
 
 test('API 일꾼: 빈 답 + 바뀐 파일 없음은 완료가 아니라 WORKER_EMPTY', async () => {

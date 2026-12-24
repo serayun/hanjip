@@ -17,3 +17,16 @@ for (const d of fs.readdirSync(path.join(__dirname, '..', 'plugins'))) for (cons
     assert.doesNotThrow(() => new Function(fs.readFileSync(path.join(__dirname, '..', 'plugins', d, f), 'utf8')), `plugins/${d}/${f}`);
   });
 }
+
+// 줄 끝 주석이 뒤따르는 코드를 삼키지 않게(12-18 점심 카운슬: nrHint 줄에서 '//' 뒤 코드가 주석이 돼 GitHub 칸이 안 보임 — 리나가 잡음)
+test('줄 끝 // 주석 뒤에 코드가 붙어 있지 않다: ui/index.html', () => {
+  const lines = fs.readFileSync(path.join(__dirname, '..', 'ui', 'index.html'), 'utf8').split('\n'), bad = [];
+  lines.forEach((l, i) => { const m = l.match(/\s\/\/\s(.*)$/); if (m && !/https?:/.test(l) && /\$\('|;\s*(const|let|if|return|\$)\b/.test(m[1])) bad.push(i + 1); });
+  assert.deepEqual(bad, [], '주석 뒤에 코드가 붙은 줄');
+});
+
+// 폰 화면은 5초마다 다시 그린다. 그때 scrollIntoView를 부르면 페이지까지 맨 위로 끌려 올라간다
+test('폰 화면: 다시 그릴 때 페이지를 끌어올리는 scrollIntoView를 쓰지 않는다', () => {
+  const code = fs.readFileSync(path.join(__dirname, '..', 'ui', 'm.html'), 'utf8').split('\n').filter(l => !l.trim().startsWith('//')).join('\n');
+  assert.doesNotMatch(code, /scrollIntoView/);
+});

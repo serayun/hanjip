@@ -5,12 +5,13 @@
 const fs = require('node:fs');
 const path = require('node:path');
 const http = require('node:http');
+const { homeId } = require('./core/localdir');
 const { parseRepo } = require('./core/projects');
 const { keepInBulk } = require('./core/review-bulk');
 const { secretKind } = require('./shared/secret-guard');
 const { spawn: spawnBrowser } = require('node:child_process');
 const { findBrowser } = require('./core/browser');
-const { exportSettings, importSettings } = require('./core/transfer');
+const { exportSettings, importSettings, previewImport } = require('./core/transfer');
 
 const STATIC = { '/manifest.webmanifest': ['manifest.webmanifest', 'application/manifest+json'], '/icon.svg': ['icon.svg', 'image/svg+xml'], '/logo.svg': ['logo.svg', 'image/svg+xml'],
   '/sw.js': ['sw.js', 'text/javascript'] };
@@ -18,19 +19,22 @@ const STATIC = { '/manifest.webmanifest': ['manifest.webmanifest', 'application/
 // 멤버 프로그램 설치 파일(한집 폴더 안, 각 회사 공식 설치 길)과 윈도 밖 안내 주소
 const INSTALLERS = { 'claude-code': 'tools/Install-Claude-Code.bat', codex: 'tools/Install-Codex.bat', 'gemini-cli': 'tools/Install-Gemini-CLI.bat' }; // Antigravity는 한집이 실행하지 않아 설치 창도 없음(앱 MCP로만, )
 const INSTALL_DOCS = { 'claude-code': 'https://github.com/anthropics/claude-code', codex: 'https://github.com/openai/codex', 'gemini-cli': 'https://github.com/google-gemini/gemini-cli', agy: 'https://antigravity.google/' };
+const EXT_DIR = path.join(__dirname, 'plugins', 'hand', 'ext');   // 설치 파일로 깔면 숨은 AppData 안이라 화면이 진짜 주소를 보여 준다("확장프로그램 위치?")
 const defaultSpawn = file => { const c = require('node:child_process').spawn('cmd.exe', ['/c', 'start', '""', file], { detached: true, stdio: 'ignore', windowsHide: false, cwd: path.dirname(file) }); c.on('error', () => {}); c.unref(); };
 
 function createWeb(d) {
   const say = d.say || ((k, v) => require('./shared/i18n').createTranslator('ko')(k, v));
-  const { liveLog = null, liveMembers = null, listModels = null, memory = null, memoryRoutes = null, council = null, autopilot = null, packs = null, io = fs, root, token, log, queue, owner, dispatcher, channel, rooms, projects = null, automations = null, hall = null, familyName = '가족방', autoTemplates = [], trash = null, workRoot = '', sns = null, xdraft = null, bsky = null, xsvc = null, spawnDetached = null, settings, prefs, skills, plugins = [], decisions = null, board = null, aegis = null, hand = null, feedback = null, translate = null, plans = null, jobs, updater, stopFile, state, restart, gate = null } = d;
+  const { folderLock = null, wrMcp = null, workroom = null, workroomExec = null, workroomCells = null, liveLog = null, liveMembers = null, liveNames = () => [], listModels = null, memory = null, memoryRoutes = null, council = null, autopilot = null, finish = null, packs = null, io = fs, root, token, log, queue, owner, dispatcher, channel, rooms, projects = null, automations = null, hall = null, familyName = '가족방', autoTemplates = [], trash = null, workRoot = '', sns = null, xdraft = null, bsky = null, xsvc = null, spawnDetached = null, settings, prefs, skills, plugins = [], decisions = null, bbs = null, board = null, aegis = null, hand = null, feedback = null, translate = null, plans = null, jobs, updater, stopFile, state, restart, gate = null } = d;
   const uiDir = path.join(root, 'ui'), uiFile = path.join(uiDir, 'index.html');
   const uiVersion = () => { try { return String(Math.floor(io.statSync(uiFile).mtimeMs)); } catch { return '0'; } };
   const mdSrc = () => { try { return io.readFileSync(path.join(root, 'shared', 'md.js'), 'utf8'); } catch { return ''; } };
   const i18nSrc = () => { try { return io.readFileSync(path.join(uiDir, 'i18n.js'), 'utf8'); } catch { return ''; } };
   const page = () => io.readFileSync(uiFile, 'utf8').replace('__TOKEN__', token).replace('__UIVER__', uiVersion()).replace('<script>/*HANJIP_MD*/</script>', () => `<script>${mdSrc()}</script>`)
     .replace('<script>/*HANJIP_I18N*/</script>', () => `<script>${i18nSrc()}</script>`)
-    .replace('<script>/*HANJIP_STUDIO*/</script>', () => ['sns/studio-ui.js', 'board/board-ui.js', 'feedback/feedback-ui.js', 'aegis/aegis-ui.js', 'flow/flow.js', 'flow/flow-ui.js', 'map/map.js', 'hand/hand-ui.js'].map(f => { try { return `<script>${io.readFileSync(path.join(root, 'plugins', ...f.split('/')), 'utf8')}</script>`; } catch { return ''; } }).join(''))
-    .replace('<script>/*HANJIP_MEMORY*/</script>', () => { try { return `<script>${io.readFileSync(path.join(root, 'ui', 'memory.js'), 'utf8')}</script>`; } catch { return ''; } });
+    .replace('<script>/*HANJIP_STUDIO*/</script>', () => ['sns/studio-ui.js', 'board/board-ui.js', 'feedback/feedback-ui.js', 'aegis/aegis-ui.js', 'flow/flow.js', 'flow/flow-ui.js', 'map/map.js', 'hand/hand-ui.js', 'bbs/bbs-ui.js'].map(f => { try { return `<script>${io.readFileSync(path.join(root, 'plugins', ...f.split('/')), 'utf8')}</script>`; } catch { return ''; } }).join(''))
+    .replace('<script>/*HANJIP_MEMORY*/</script>', () => ['memory.js', 'finish-ui.js'].map(f => { try { return `<script>${io.readFileSync(path.join(root, 'ui', f), 'utf8')}</script>`; } catch { return ''; } }).join(''));
+  // 목표 첫 마디에서 방 이름: 쉼표·마침표 앞까지, 24자 안에서 낱말 끝으로 자름
+  const projectNameOf = t => { let s = String(t).split(/[\n,.;:!?、。，]/)[0].replace(/[^\p{L}\p{N} _-]/gu, ' ').replace(/\s+/g, ' ').trim(); if (s.length > 24) { const w = s.slice(0, 25).lastIndexOf(' '); s = s.slice(0, w > 8 ? w : 24).trim(); } return s || '새 프로젝트'; };
   const readFile = path.join(d.local, 'data', 'read.json');
   const seratalkRead = () => { try { return Number(JSON.parse(io.readFileSync(readFile, 'utf8')).seratalk) || 0; } catch { return 0; } };
   const setSeratalkRead = id => { try { io.mkdirSync(path.dirname(readFile), { recursive: true }); io.writeFileSync(readFile, JSON.stringify({ seratalk: id })); } catch { /* 무시 */ } };
@@ -82,6 +86,20 @@ function createWeb(d) {
     const site = String(req.headers['sec-fetch-site'] || '');
     if (site && !['same-origin', 'none'].includes(site)) return send(403, { error: 'site' });
     const u = new URL(req.url, `http://${host}`), p = u.pathname;
+    // 작업실 다리(카운슬 12-19): 한집이 깨운 멤버의 1회용 표로만. 화면 열쇠·쿠키 대신 표(x-hanjip-wr)를 보고, 작업실 도구 말고는 아무것도 안 함.
+    if (req.method === 'POST' && p === '/wr-mcp') {
+      // 다리(pc/wr-bridge.cjs)만 부른다: 브라우저 표시(sec-fetch-site·origin)가 있거나 주소가 이 PC가 아니면 거절. 표 없으면 403.
+      if (typeof wrMcp !== 'function' || req.headers['sec-fetch-site'] || req.headers.origin || !/^(127\.0\.0\.1|localhost)(:\d{1,5})?$/.test(String(req.headers.host || ''))) return send(403, { error: 'wr' });
+      const parts = []; let n = 0, big = false;
+      req.on('data', c => { n += c.length; if (n > 1e6) { big = true; req.destroy(); } else parts.push(c); });
+      req.on('end', async () => {
+        if (big) return;
+        let msg = null; try { msg = JSON.parse(Buffer.concat(parts).toString('utf8')); } catch { return send(400, { error: 'json' }); }
+        let out = null; try { out = await wrMcp(String(req.headers['x-hanjip-wr'] || ''), msg); } catch { out = null; }
+        return out ? send(200, out) : send(403, { error: 'wr' });
+      });
+      return;
+    }
     // 화면 입장(0.29): 입장권(?t=)이 맞으면 이 브라우저에 쿠키를 주고 주소에서 입장권을 지운다. 쿠키 없는 방문자는 열쇠 없는 안내 화면만.
     const sid = gate ? gate.cookieOf(req) : '';
     if (req.method === 'GET' && p === '/') {
@@ -119,7 +137,7 @@ function createWeb(d) {
     // members: 지금 돌고 있는 한집이 아는 멤버 수(숫자만) — 설치 점검(pc/doctor.cjs)이 '설정 파일'이 아니라 '실제로 켜진 한집'을 확인하게
     // 전용 창 껍데기가 "진짜 한집인가"를 확인(core/gate.js prove). 답은 HMAC뿐, 입장권은 안 나감(교차 검토)
     if (req.method === 'GET' && p === '/api/hanjip-proof') return send(200, { app: 'hanjip', proof: gate ? gate.prove(u.searchParams.get('n')) : '' });
-    if (req.method === 'GET' && p === '/api/window-seen') return send(200, { seen: Date.now() - lastWindowSeen < 6000, ...(liveMembers ? { members: liveMembers() } : {}) });
+    if (req.method === 'GET' && p === '/api/window-seen') return send(200, { seen: Date.now() - lastWindowSeen < 6000, ...(d.local ? { home: homeId(d.local) } : {}), ...(liveMembers ? { members: liveMembers() } : {}) });
     // 사람이 브라우저로 없는 주소를 열었을 때({"error":"token"} 날글자 대신) 열쇠 없는 안내 화면을 보여 준다(12-12 G5). API 호출은 그대로 아래 검사로.
     if (req.method === 'GET' && !p.startsWith('/api/') && /text\/html/.test(String(req.headers.accept || ''))) {
       try { return send(404, io.readFileSync(path.join(uiDir, 'gate.html'), 'utf8'), 'text/html'); } catch { /* 안내 파일이 없으면 아래로 */ }
@@ -173,6 +191,10 @@ function createWeb(d) {
           try { const f = sns.image(q('id'), q('name')); return send(200, f.data, f.type); } catch (e) { return send(404, { error: e?.code || 'none' }); }
         }
         // ✍ 피드백 보드: 검수 영상 목록·영상·저장한 피드백·그림(이 PC 화면만, 화면 열쇠 필요)
+        if (p === '/api/bbs' || p === '/api/bbs/post') {
+          if (!bbs || !bbs.on()) return send(409, { error: 'PACK_OFF' });
+          try { return send(200, p === '/api/bbs' ? bbs.list({ q: q('q') || '', before: Number(q('before')) || 0 }) : { post: bbs.read(Number(q('id'))) }); } catch (e) { return send(404, { error: e?.code || 'none' }); }
+        }
         if (p.startsWith('/api/feedback')) {
           if (!feedback || !feedback.on()) return send(409, { error: 'PACK_OFF' });
           try {
@@ -184,7 +206,7 @@ function createWeb(d) {
           return send(404, { error: 'none' });
         }
         // 🍨 웹투게더(1.8): 상태·탭·최근 기록, 확장 연결 수(열쇠 값은 없음)
-        if (p === '/api/hand') { if (!hand) return send(404, { error: 'none' }); return send(200, { ...(await hand.view()), ext: hall?.extCount ? hall.extCount() : 0 }); }
+        if (p === '/api/hand') { if (!hand) return send(404, { error: 'none' }); return send(200, { ...(await hand.view()), ext: hall?.extCount ? hall.extCount() : 0, extDir: EXT_DIR }); }
         // 앱으로 참여하는 식구: 가족방 명단의 봇 중 한집이 깨우지 않는 이 — 이름·마지막 접속만(열쇠 없음)
         if (p === '/api/app-members') {
           if (!hall) return send(200, { members: [] });
@@ -213,6 +235,7 @@ function createWeb(d) {
         }
         // 🗓 기획실: 앞으로 할 일·기획, 날짜 순. 읽기만
         if (p === '/api/plans') return send(200, plans ? plans.list() : { items: [] });
+        if (p === '/api/decisions') { try { hand?.sweep?.(); } catch { /* 목록은 그대로 */ } }
         if (p === '/api/decisions') return send(200, { list: decisions ? decisions.list() : [] });
         if (p === '/api/board') { if (!board) return send(404, { error: 'none' }); if (!board.on()) return send(409, { error: 'PACK_OFF' }); return send(200, board.view()); }
         if (p === '/api/automations') return send(200, { list: automations ? automations.list() : [], templates: autoTemplates });
@@ -221,12 +244,18 @@ function createWeb(d) {
           const busy = queue.list(owner()).filter(x => ['waiting', 'running', 'paused'].includes(x.status) && r.folder && x.folder === r.folder).length;
           return send(200, { room: r, busy, unpushed: r.repo && r.link === 'linked' && projects ? await projects.unpushed(r.folder) : null, canTrash: process.platform === 'win32' });
         }
+        if (p === '/api/workroom/runs') return send(200, workroomExec ? { enabled: true, ready: workroom?.readyNow?.() === true, runs: workroomExec.list(), stats: await workroomExec.stats() } : { enabled: false, runs: [] });
+        if (p === '/api/workroom/cells') return send(200, workroomCells ? { cells: workroomCells.list().map(c => ({ ...c, open: !!(c.merged && !c.merged.undone && finish?.openFile(rooms.rooms().find(r => r.kind === 'project' && !r.archived && r.name === c.project)?.id || '')) })) } : { cells: [] });
+        if (p === '/api/workroom/run') { const r = workroomExec ? workroomExec.read(String(u.searchParams.get('id') || '')) : { ok: false, error: 'WORKROOM_OFF' }; return send(r.ok ? 200 : 404, r); }
+        if (p === '/api/workroom') return send(200, workroom ? { enabled: true, ...(await workroom.status()) } : { enabled: false });
         if (p === '/api/update') return send(200, updater.status());
         // 장기 기억(0.24 실험): 목록·찾기 / 카운슬 진행 상태
         if (p === '/api/memory') return send(200, memory ? memory.list({ q: String(q('q') || '') }) : { enabled: false, total: 0, items: [] });
         // 기억 엔진 화면 길(엔진을 못 열었으면 MEMORY_ENGINE_OFF 또는 그 이유)
         if (p.startsWith('/api/memory/x/') && memoryRoutes) { const out = await memoryRoutes.get(p, q); if (out !== undefined) return send(200, out); }
         if (p === '/api/council') return send(200, { status: council ? council.status(String(q('room') || '')) : null });
+        if (p === '/api/finish') return send(200, finish ? finish.status(String(q('room') || '')) : { off: true });
+        if (p === '/api/finish/shot') { const f = finish?.shot(String(q('room') || ''), q('before') === '1'); try { return send(200, io.readFileSync(f), 'image/jpeg'); } catch { return send(404, { error: 'none' }); } }
         if (p === '/api/autopilot') { try { return send(200, autopilot ? autopilot.status(String(q('room') || '')) : { on: false }); } catch { return send(200, { on: false }); } }
         if (p === '/api/skills') return send(200, { skills: skills.list(), plugins });
         if (p === '/api/skills/view') return send(200, { id: q('id'), text: skills.view(q('id')) });
@@ -244,7 +273,7 @@ function createWeb(d) {
     if (req.method !== 'POST') return send(405, { error: 'method' });
 
     // ---------- 쓰기 ----------
-    const big = p === '/api/send' ? 30 * 1024 * 1024 : p === '/api/feedback/save' || p === '/api/feedback/copy' ? 48 * 1024 * 1024 : p === '/api/avatar' ? 3 * 1024 * 1024 : p === '/api/skills/add' || p === '/api/settings/import' ? 200000 : p.startsWith('/api/memory/') ? 60000 : 20000;
+    const big = p === '/api/send' ? 30 * 1024 * 1024 : p === '/api/feedback/save' || p === '/api/feedback/copy' ? 48 * 1024 * 1024 : p === '/api/avatar' ? 3 * 1024 * 1024 : p === '/api/finish/start' ? 1024 * 1024 : p === '/api/skills/add' || p === '/api/settings/import' || p === '/api/settings/import-preview' ? 200000 : p.startsWith('/api/memory/') ? 60000 : 20000;
     let raw = '', over = false;
     req.on('data', c => { raw += c; if (raw.length > big) { over = true; req.destroy(); } });
     req.on('end', async () => {
@@ -263,6 +292,17 @@ function createWeb(d) {
     const id = Number(q('id') ?? j.id);
     if (path_.startsWith('/api/memory/x/') && memoryRoutes) return memoryRoutes.post(path_, j);
     switch (path_) {
+      case '/api/bbs': {
+        if (!bbs || !bbs.on()) throw Object.assign(new Error(), { code: 'PACK_OFF' });
+        const me = owner()?.name || owner(), id = Number(j.id), boss = { boss: true };
+        if (j.act === 'add') return { ok: true, post: bbs.add(me, j) };
+        if (j.act === 'edit') return { ok: true, post: bbs.edit(me, id, j, boss) };
+        if (j.act === 'comment') return { ok: true, post: bbs.comment(me, id, j.text) };
+        if (j.act === 'pin') return { ok: true, post: bbs.pin(id, j.on === true) };
+        if (j.act === 'remove') return { ok: true, removed: bbs.remove(me, id, boss).id };
+        if (j.act === 'restore') return { ok: true, post: bbs.restore(id) };
+        throw Object.assign(new Error(), { code: 'BAD_INPUT' });
+      }
       case '/api/feedback/copy': {
         if (!feedback || !feedback.on()) throw Object.assign(new Error(), { code: 'PACK_OFF' });
         return { ok: true, ...feedback.saveCopy(String(j.v || ''), j.notes, typeof j.summary === 'string' ? j.summary : '') };
@@ -283,13 +323,19 @@ function createWeb(d) {
         try { o.revoke(String(j.id || '')); } catch { throw Object.assign(new Error(), { code: 'OAUTH_GONE' }); } log('앱 연결 끊음(OAuth)'); return { ok: true }; }
       case '/api/app-unlink': { const r = d.hall?.appUnlink?.(String(j.name || '')); if (!r) throw Object.assign(new Error(), { code: 'NO_APP_LINK' }); return { ok: true, ...r }; }
       // 🍨 웹투게더(1.8): 로그인용 창 열기 · 방장 브라우저 확장 열쇠(한 번만 보여 줌)·끊기
-      case '/api/hand/login': { if (!hand) throw Object.assign(new Error(), { code: 'NONE' }); if (!hand.on()) throw Object.assign(new Error(), { code: 'PACK_OFF' }); await hand.openForLogin(typeof j.url === 'string' && j.url ? j.url : 'about:blank'); return { ok: true }; }
+      case '/api/hand/login': { if (!hand) throw Object.assign(new Error(), { code: 'NONE' }); if (!hand.on()) throw Object.assign(new Error(), { code: 'PACK_OFF' }); if (j.gate !== undefined) { await hand.openForGate(j.gate, String(j.ver || '')); return { ok: true }; } await hand.openForLogin(typeof j.url === 'string' && j.url ? j.url : 'about:blank'); return { ok: true }; }
+      case '/api/hand/ext-folder': { if (process.platform !== 'win32') throw Object.assign(new Error(), { code: 'NONE' }); spawnBrowser(path.join(process.env.SystemRoot || 'C:\\Windows', 'explorer.exe'), [EXT_DIR], { detached: true, stdio: 'ignore', windowsHide: false, shell: false }).unref(); return { ok: true }; }
       case '/api/hand/ext-key': { const r = d.hall?.extKey?.(); if (!r) throw Object.assign(new Error(), { code: 'NO_APP_LINK' }); return { ok: true, ...r }; }
       case '/api/hand/ext-revoke': { const r = d.hall?.extRevoke?.(); if (!r) throw Object.assign(new Error(), { code: 'NO_APP_LINK' }); return { ok: true, ...r }; }
       case '/api/phones': return { ok: true, phones: d.hall?.phones?.list?.() || [] };
       case '/api/phone-revoke': { const n = d.hall?.phones?.revoke?.(j.id === 'all' ? 'all' : String(j.id || '')) || 0; return { ok: true, revoked: n }; }
       case '/api/phone-link': { const l = d.hall?.phoneLink?.(); if (!l) throw Object.assign(new Error(), { code: 'NO_PHONE' }); return { ok: true, ...l, qr: require('./core/qr').svg(l.url, { label: '폰 연결 QR' }) }; }
-      case '/api/stop': io.writeFileSync(stopFile, new Date().toISOString() + '\n'); dispatcher.sync(); log('화면에서 비상정지'); return { ok: true };
+      case '/api/stop': {
+        io.writeFileSync(stopFile, new Date().toISOString() + '\n'); dispatcher.sync();
+        // 작업실에서 도는 실행·줄 선 실행도 끈다(카운슬 P1). 새 실행은 비상정지 파일을 보고 거절.
+        let wr = 0; try { wr = (workroomExec?.running?.() || []).length + (workroomExec?.queue?.() || []).length; await workroomExec?.stopAll?.(); } catch { /* 작업실 없음 */ }
+        log(`화면에서 비상정지${wr ? ` · 작업실 실행 ${wr}개도 끔` : ''}`); return { ok: true, workroom: wr };
+      }
       case '/api/resume': try { io.unlinkSync(stopFile); } catch { /* 없음 */ } dispatcher.sync(); log('화면에서 다시 시작'); return { ok: true };
       case '/api/send': {
         const room = String(j.room || 'seratalk'), text = String(j.text || '').trim();
@@ -382,10 +428,11 @@ function createWeb(d) {
       // 그 뒤에 또 바뀐 파일은 덮어쓰지 않고 알려 줌.
       case '/api/undo': {
         const r = row(id); if (!r || ['waiting', 'running', 'paused'].includes(r.status)) throw Object.assign(new Error(), { code: 'job' });
+        const lockRun = (f, fn) => (folderLock && r.folder ? folderLock.run(r.folder, fn) : fn());
         const pj = projects?.job(id);
-        if (pj && !pj.pushed && !pj.reverted) { await projects.revert(id, r.assignee); log(`되돌리기 → 커밋 되돌림: 작업 #${id}`); return { ok: true, restored: -1, conflicts: [] }; }
+        if (pj && !pj.pushed && !pj.reverted) { await lockRun(r.folder, () => projects.revert(id, r.assignee)); log(`되돌리기 → 커밋 되돌림: 작업 #${id}`); return { ok: true, restored: -1, conflicts: [] }; }
         if (!d.checkpoints) throw Object.assign(new Error(), { code: 'UNDO_NONE' });
-        const u = d.checkpoints.undo(id);
+        const u = await lockRun(r.folder, () => d.checkpoints.undo(id));
         log(`되돌리기: 작업 #${id} 파일 ${u.restored.length}개 되돌림${u.conflicts.length ? `, 그 뒤 바뀐 ${u.conflicts.length}개는 그대로` : ''}`);
         return { ok: true, restored: u.restored.length, conflicts: u.conflicts.slice(0, 10) };
       }
@@ -454,12 +501,6 @@ function createWeb(d) {
         if (!sns) throw Object.assign(new Error(), { code: 'SNS_NONE' });
         const f = sns.folder(String(j.id || '')); spawnBrowser('explorer.exe', [f], { detached: true, stdio: 'ignore' }).unref(); return { ok: true };
       }
-      case '/api/open-link': {   // 대화 속 링크를 방장이 고른 브라우저(웨일 등)로 이 PC에서 열기 — 이 화면에서만(폰 길 없음)
-        const url = String(j.url || '');
-        if (!/^https?:\/\/[^\s"<>]{1,2040}$/i.test(url)) throw Object.assign(new Error(), { code: 'LINK_URL' });
-        const exe = findBrowser(prefs.get().browser); if (!exe) throw Object.assign(new Error(), { code: 'NO_BROWSER' });
-        spawnBrowser(exe, [url], { detached: true, stdio: 'ignore', windowsHide: false }).unref(); return { ok: true };
-      }
       case '/api/rules': return { ok: true, rules: prefs.saveRules(j) };
       case '/api/avatar': prefs.setAvatar(String(j.name || ''), j.data); return { ok: true };
       case '/api/avatar-remove': return { ok: true, removed: prefs.removeAvatar(String(j.name || '')) };
@@ -470,13 +511,21 @@ function createWeb(d) {
         if (secretKind(String(j.note || ''))) throw Object.assign(new Error(), { code: 'SECRET' });
         const g = decisions.decide(Number(j.id), { choice: String(j.choice || ''), note: String(j.note || ''), ver: String(j.ver || '') });
         // 고른 것을 가족방에 방장 이름으로(그 멤버를 @불러서) — 결정·판 번호를 같이 적어 그때 내용에만 묶이게
+        // 웹투게더 단추: 한집이 바로 누르고 결과만 적는다. 이름을 @로 부르지 않음 — 부르면 브라우저 손이 없는 CLI 몸이 깨어나 방장에게 되물었다(12-22)
+        const hr = await Promise.resolve(hand?.resume?.(g)).catch(() => null);
+        if (hr?.hand) {
+          try { await channel.say(`결정 #${g.id}: ${g.decided.choice} → ${hr.text} (${g.by})`); } catch { /* 방에 못 올려도 기록은 남음 */ }
+          log(`결정 관문 #${g.id} 정함: ${g.decided.choice} · ${hr.text}`); return { ok: true, decision: g, hand: hr.text };
+        }
         try { await channel.say(`@${g.by} 결정 #${g.id}: ${g.decided.choice}${g.decided.note ? ' — ' + g.decided.note : ''} (판 ${g.ver})`); } catch { /* 방에 못 올려도 기록은 남음 */ }
         log(`결정 관문 #${g.id} 정함: ${g.decided.choice}`); return { ok: true, decision: g };
       }
       case '/api/decisions/cancel': { if (!decisions) throw Object.assign(new Error(), { code: 'GATE_NONE' }); const g = decisions.cancel(Number(j.id)); log(`결정 관문 #${g.id} 닫음`); return { ok: true }; }
+      case '/api/settings/import-preview': return { ok: true, ...previewImport(j.data, { settings, prefs }) };
       case '/api/settings/import': { const r = importSettings(j.data, { settings, prefs }); log(`설정 가져오기: ${r.done.join(',') || '없음'}${r.skipped.length ? ' · 없는 멤버 ' + r.skipped.join(',') : ''}`); return { ok: true, ...r }; }
       case '/api/settings/save': { const r = settings.save(j); log(say('log.settingsSaved')); return { ok: true, settings: r }; }
-      case '/api/settings/find-cli': return { ok: true, exe: settings.findCli(String(j.kind || '')) };
+      // apiKeyEnv(1.15, 세라 12-18): ANTHROPIC_API_KEY가 있으면 Claude Code는 구독보다 그 키를 먼저 써서 API 요금이 나간다 — 있는지만 알리고 값은 안 보냄
+      case '/api/settings/find-cli': { const kind = String(j.kind || ''); return { ok: true, exe: settings.findCli(kind), ...(kind === 'claude-code' && process.env.ANTHROPIC_API_KEY ? { apiKeyEnv: true } : {}) }; }
       // 첫 화면 '설치하기'(리포트 11-17): 한집 폴더에 든 그 회사 공식 설치 파일을 새 창으로 연다. 종류는 정해진 넷뿐, 경로는 한집 폴더 안 고정.
       case '/api/install-cli': {
         const bat = INSTALLERS[String(j.kind || '')]; if (!bat) throw Object.assign(new Error(), { code: 'MEMBER_KIND' });
@@ -501,8 +550,29 @@ function createWeb(d) {
       case '/api/council/start': { if (!council) throw Object.assign(new Error(), { code: 'COUNCIL_NONE' });
         const r = rooms.room(String(j.room || '')); if (!r || r.archived || !['chat', 'project', 'thread'].includes(r.kind)) throw Object.assign(new Error(), { code: 'COUNCIL_ROOM' });
         return council.start({ roomId: r.id, roomName: r.name, question: j.question, members: j.members, chair: j.chair, constraints: j.constraints, solo: j.solo === true, readOnly: j.readOnly !== false }); }
+      // 끝까지 만들기: 방이 없으면 목표에서 이름을 따서 새 프로젝트를 만든다(가족방 → 프로젝트 다리)
+      case '/api/finish/start': { if (!finish) throw Object.assign(new Error(), { code: 'FINISH_ROOM' });
+        const goal = String(j.goal || '').trim(); if (!goal || goal.length > 2000) throw Object.assign(new Error(), { code: 'FINISH_GOAL' }); if (secretKind(goal)) throw Object.assign(new Error(), { code: 'SECRET' });
+        if (!liveNames().includes(String(j.maker || ''))) throw Object.assign(new Error(), { code: 'FINISH_MEMBER' });
+        const talk = String(j.talk || '').trim(); if (talk.length > 200000) throw Object.assign(new Error(), { code: 'FINISH_TALK' });   // 방을 만들기 전에 거른다
+        let id = String(j.room || '');
+        if (!id) {
+          const base = projectNameOf(j.name || goal), used = new Set(rooms.rooms().filter(r => r.kind === 'project' && !r.archived).map(r => r.name));
+          let name = base; for (let i = 2; used.has(name); i++) name = `${base} ${i}`;
+          id = rooms.create({ kind: 'project', name }).id;
+        }
+        finish.start({ roomId: id, goal, maker: String(j.maker), checker: String(j.checker || ''), talk }); log('끝까지 만들기 시작'); return { ok: true, room: id }; }
+      case '/api/finish/resume': if (!finish) throw Object.assign(new Error(), { code: 'FINISH_NONE' }); return { ok: true, ...finish.resume(String(j.room || '')) };
+      case '/api/finish/undo': { if (!finish) throw Object.assign(new Error(), { code: 'FINISH_NONE' }); const r = rooms.room(String(j.room || ''));
+        if (r?.folder && queue.list(owner()).some(x => ['waiting', 'running', 'paused'].includes(x.status) && x.folder === r.folder)) throw Object.assign(new Error(), { code: 'ROOM_BUSY' });
+        return { ok: true, ...finish.undo(String(j.room || '')) }; }
+      case '/api/finish/stop': if (!finish) throw Object.assign(new Error(), { code: 'FINISH_NONE' }); return { ok: true, ...finish.stop(String(j.room || '')) };
+      // 만든 것을 내 기본 브라우저로 연다. 프로젝트 폴더 안의 html 하나만(core/page-check.js insideFile)
+      case '/api/finish/open': { const id = String(j.room || '') || rooms.rooms().find(r => r.kind === 'project' && !r.archived && r.name === String(j.project || ''))?.id || '', f = finish?.openFile(id); if (!f || process.platform !== 'win32') throw Object.assign(new Error(), { code: 'FINISH_OPEN' });
+        require('node:child_process').spawn(path.join(process.env.SystemRoot || 'C:\\Windows', 'explorer.exe'), [f], { detached: true, stdio: 'ignore', windowsHide: false, shell: false }).unref(); return { ok: true }; }
       case '/api/autopilot/set': { if (!autopilot) throw Object.assign(new Error(), { code: 'AUTOPILOT_ROOM' });
         const r = rooms.room(String(j.room || '')); if (!r) throw Object.assign(new Error(), { code: 'AUTOPILOT_ROOM' });
+        if (j.on === true && finish?.on(r.id)) throw Object.assign(new Error(), { code: 'FINISH_BUSY' });   // 한 방에서 한 가지씩
         log(`자동 진행 ${j.on ? '켬' : '끔'}: ${r.name}`);
         // 켤 때 GitHub에서 먼저 받아 옴: 다른 곳에서 고친 PLAN.md를 옛 판으로 읽고 "다 마쳤어요" 하지 않게. 못 받으면 그대로 진행
         // 받지 못하면 시작하지 않음(교차 검토: 옛 PLAN.md로 '다 마쳤어요'·옛 일을 다시 부르던 것). 상태·공지·호출 없이 오류만
@@ -521,6 +591,37 @@ function createWeb(d) {
       case '/api/window-link': { if (!gate) throw Object.assign(new Error(), { code: 'NO_GATE' }); log('다른 브라우저용 일회용 링크 만듦'); return { ok: true, url: `http://127.0.0.1:${server.address().port}/?t=${gate.link()}`, minutes: 2 }; }
       // 다른 브라우저 모두 내보내기: 창 기억을 전부 지움(지금 이 창도 시작 파일로 다시 열어야 함)
       case '/api/window-forget': { if (!gate) throw Object.assign(new Error(), { code: 'NO_GATE' }); gate.forgetAll(); log('창 기억을 모두 지움'); return { ok: true }; }
+      // 공동 작업실(1단계, 스위치 workroom.enabled): 만들기는 오래 걸려 바로 돌려주고 진행은 GET /api/workroom의 steps로
+      case '/api/workroom/create': { if (!workroom) throw Object.assign(new Error(), { code: 'WORKROOM_OFF' }); workroom.create().then(r => log(`작업실 만들기: ${r.ok ? '준비 끝' : r.error}`)); return { ok: true, started: true }; }
+      case '/api/workroom/recheck': { if (!workroom) throw Object.assign(new Error(), { code: 'WORKROOM_OFF' }); return await workroom.recheck(); }
+      case '/api/workroom/devtools': { if (!workroom?.devtools) throw Object.assign(new Error(), { code: 'WORKROOM_OFF' }); const r = await workroom.devtools(); log(r.ok ? `작업실 개발 도구: Node ${r.node} · npm ${r.npm} · Python ${r.python}` : '작업실 개발 도구 깔기 실패'); return r; }
+      case '/api/workroom/run-stop': case '/api/workroom/run-pause': case '/api/workroom/run-resume': case '/api/workroom/run-bump': {
+        if (!workroomExec) throw Object.assign(new Error(), { code: 'WORKROOM_OFF' });
+        const id = String(j.id || ''); return await (path_.endsWith('stop') ? workroomExec.stop(id) : path_.endsWith('pause') ? workroomExec.pause(id) : path_.endsWith('bump') ? workroomExec.bump(id) : workroomExec.resume(id));
+      }
+      case '/api/workroom/cell-changes': case '/api/workroom/cell-merge': {
+        if (!workroomCells) throw Object.assign(new Error(), { code: 'WORKROOM_OFF' });
+        const args = { member: String(j.member || '').slice(0, 40), project: String(j.project || '').slice(0, 80) };
+        return path_.endsWith('merge') ? await workroomCells.apply(args) : await workroomCells.changes({ ...args, lines: j.lines === true });
+      }
+      // 합치기 되돌리기: 작업 칸 합치기가 남긴 저장점만(작업 번호와 따로)
+      case '/api/workroom/cell-undo': {
+        if (!workroomCells || !d.checkpoints) throw Object.assign(new Error(), { code: 'WORKROOM_OFF' });
+        const uid = Number(j.undoId); const row = workroomCells.list().find(c => c.merged?.undoId === uid);
+        if (!row) throw Object.assign(new Error(), { code: 'UNDO_NONE' });
+        if (row.merged.undone) throw Object.assign(new Error(), { code: 'UNDO_DONE' });
+        const cf = d.checkpoints.folderOf?.(uid);
+        const u = await (folderLock && cf ? folderLock.run(cf, async () => d.checkpoints.undo(uid)) : d.checkpoints.undo(uid)); workroomCells.markUndone?.(uid); // 화면에 '되돌림'으로(지니 #6488) log(`작업실 합치기 되돌림: 파일 ${u.restored.length}개${u.conflicts.length ? `, 그 뒤 바뀐 ${u.conflicts.length}개는 그대로` : ''}`);
+        return { ok: true, restored: u.restored.length, conflicts: u.conflicts.slice(0, 10) };
+      }
+      // 되살리기는 몇 GB를 들여서 오래 걸림 → 만들기처럼 뒤에서 하고 화면은 단계를 읽음(지니 #6494)
+      case '/api/workroom/restore': { if (!workroom?.restore) throw Object.assign(new Error(), { code: 'WORKROOM_OFF' }); const file = String(j.file || ''); if (!workroom.listBackups().some(b => b.file === file)) throw Object.assign(new Error(), { code: 'WORKROOM_BACKUP_NONE' }); workroom.restore({ file }).then(r => log(`작업실 되살리기: ${r.ok ? '준비 끝' : r.error}`)); return { ok: true, started: true }; }
+      case '/api/workroom/backup': { if (!workroom) throw Object.assign(new Error(), { code: 'WORKROOM_OFF' }); return await workroom.backup(); }
+      case '/api/workroom/remove': { if (!workroom) throw Object.assign(new Error(), { code: 'WORKROOM_OFF' }); return await workroom.remove({ confirm: j.confirm, id: j.id, quiesce: workroomExec?.quiesce, unlock: workroomExec?.unlock }); }
+      case '/api/workroom/enable-wsl': {
+        if (!workroom) throw Object.assign(new Error(), { code: 'WORKROOM_OFF' });
+        return await workroom.enableWsl();
+      }
       case '/api/restart': {
         if (dispatcher.running !== null) throw Object.assign(new Error(), { code: 'busy' }); // 하던 일 끊지 않게
         log('설정 적용: 한집 다시 시작'); setTimeout(() => restart(), 200); return { ok: true };

@@ -26,7 +26,7 @@ function createDispatcher({ queue, members, workers = {}, post, workRoot, getMes
   writeReport = defaultWriteReport, onError = () => {}, defer = fn => setImmediate(fn), timeoutMs = 900000, timeoutFor = null, requireDirect = false, ownerOnly = false, allowBot = () => false, chairFor = () => null,
   titleFor = id => '가족방 #' + id, folderFor = null, chatFor = () => false, maxParallel = 3,
   laneOf = () => null, beforeJob = async () => {}, afterJob = async () => '', skipJob = () => false, skipPost = () => false, onAnswered = () => {}, onEnded = () => {},
-  paced = () => false, knownSecrets = () => [] } = {}) {
+  paced = () => false, selfChecked = () => false, knownSecrets = () => [] } = {}) {
   // locale은 글자나 함수(0.36: 화면 언어를 바꾸면 다음 일부터 그 언어로 보고)
   const lang = () => (typeof locale === 'function' ? locale() : locale) || 'en';
   const t = (key, values) => createTranslator(lang())(key, values);
@@ -42,7 +42,7 @@ function createDispatcher({ queue, members, workers = {}, post, workRoot, getMes
   // 식구마다 한 줄씩(같은 식구는 한 번에 하나, 다른 식구는 동시에 — ). 전체 동시 상한 maxParallel.
   const active = new Map(); // assignee → { id, controller }
   let scheduled = false, recovered = false, idle = Promise.resolve();
-  const limit = Number.isSafeInteger(maxParallel) && maxParallel > 0 ? maxParallel : 1;
+  const limit = Number.isSafeInteger(maxParallel) && maxParallel > 0 ? maxParallel : Infinity;   // 0 = 상한 없음
   // Rows seen 'paused' in THIS process. Only these may be picked up again as 'running' (an owner resume).
   // A 'running' row we never saw paused = left over from a previous process → never auto-rerun.
   const seenPaused = new Set();
@@ -193,7 +193,7 @@ function createDispatcher({ queue, members, workers = {}, post, workRoot, getMes
     // 일마다 다른 제한: timeoutFor(row)가 양수를 주면 그 값, 아니면 기본값
     let limitMs = 0; try { limitMs = timeoutFor ? Number(timeoutFor({ ...row })) : 0; } catch { limitMs = 0; }
     if (!Number.isSafeInteger(limitMs) || limitMs <= 0) limitMs = Number.isSafeInteger(timeoutMs) && timeoutMs > 0 ? timeoutMs : 900000;
-    limitMs = Math.min(limitMs, 6 * 3600e3);   // 타이머 한계(약 24.8일)를 넘으면 1ms가 됨 — 여섯 시간에서 자름(교차 검토)
+    limitMs = Math.min(limitMs, 24 * 3600e3);   // 타이머 한계(약 24.8일)를 넘으면 1ms가 됨 — 여섯 시간에서 자름(교차 검토)
     const timer = setTimeout(() => controller.abort('timeout'), limitMs);
     timer.unref?.();
     try {
@@ -208,7 +208,8 @@ function createDispatcher({ queue, members, workers = {}, post, workRoot, getMes
         // 누가 부른 일인가: 방장 글이면 'owner', 가족 식구(명단의 켜진 봇)가 부른 일이면 'family'(방장과 같은 권한 — "우리가 한집을 쓰는 이유"),
         // 보낸 이를 모르면 'bot'(낮은 권한). 돈·공개·삭제·열쇠는 어느 쪽이든 방장 확인이라 그대로다.
         const boss = members().find(m => m.role === 'owner' && !m.disabled), sender = envelope(messageId);
-        const fam = sender && typeof sender.from === 'string' && sender.from !== row.assignee && members().some(m => m.name === sender.from && m.role === 'bot' && !m.disabled);
+        // 앱에서 "@내이름 인계:"로 자기 PC 몸에 넘긴 일(hand)도 가족이 부른 일이다 — 낮은 권한이면 폴더·명령·웹이 다 막혀 넘기나 마나다(12-23 방장 PC에서 발견).
+        const fam = sender && typeof sender.from === 'string' && (sender.from !== row.assignee || sender.hand === true) && members().some(m => m.name === sender.from && m.role === 'bot' && !m.disabled);
         const caller = boss && sender && sender.from === boss.name ? 'owner' : fam ? 'family' : 'bot';
         // 준비하는 사이에 끄기·멈춤이 왔으면 프로그램을 띄우지 않는다(교차 검토 P1: shutdown → spawn 순서)
         if (closing || controller.signal.aborted) throw Object.assign(new Error('PROVIDER_CANCELLED'), { code: 'PROVIDER_CANCELLED' });
@@ -224,9 +225,14 @@ function createDispatcher({ queue, members, workers = {}, post, workRoot, getMes
       // 끝남 약속(1.7): 답 끝 결과 줄 — 실패·일부·파일 수 어긋남이면 확인 필요. 늦게 온 옛 답은 위 running·id 검사에서 이미 걸러짐.
       let chatMode = false; try { chatMode = chatFor(messageId) === true; } catch { chatMode = false; }
       const rb = failure ? null : parseResult(outcome?.summary);
-      const evFiles = Array.isArray(outcome?.evidence?.changedFiles) ? outcome.evidence.changedFiles.length : null;
-      const ra = applyResult(status, rb, evFiles); status = ra.status;
-      const rbNote = failure || chatMode ? '' : !rb ? t('dispatcher.noResult') : ra.why ? t('dispatcher.result.' + ra.why, { files: rb.files ?? 0, real: evFiles ?? 0 }) : '';
+      // 작업실에서 일했으면 바뀐 파일은 작업실 칸에 있다(합치기 전엔 이 폴더에 없음) — 파일 수 대조는 건너뛰고 작업실 창을 가리킨다(12-20 초보 시험)
+      const usedWr = Array.isArray(outcome?.evidence?.workroom) && outcome.evidence.workroom.length > 0;
+      const evFiles = usedWr ? null : Array.isArray(outcome?.evidence?.changedFiles) ? outcome.evidence.changedFiles.length : null;
+      let byHouse = false; try { byHouse = selfChecked(messageId) === true; } catch { byHouse = false; }   // 끝까지 만들기: 됐는지는 한집이 직접 열어 보고 따로 알린다
+      // 멤버가 "직접 못 돌려 봐서 일부"라고 적은 건 한집이 이어서 눌러 보고 판단한다 — 다 됐다는 카드 옆에 확인 필요가 남지 않게(12-23). 실패·파일 수 어긋남은 그대로 확인 필요
+      const ra = byHouse && rb?.status === 'partial' ? applyResult(status, { ...rb, status: 'ok' }, evFiles) : applyResult(status, rb, evFiles); status = ra.status;
+      const rbNote = failure || chatMode || (byHouse && !rb) ? '' : !rb ? t('dispatcher.noResult') : ra.why ? t('dispatcher.result.' + ra.why, { files: rb.files ?? 0, real: evFiles ?? 0 }) : '';
+      const wrNote = usedWr && !failure && !chatMode ? t('dispatcher.result.workroom') : '';
       // 일 뒤 처리(진행기록·프로젝트 커밋): 실패해도 보고는 그대로. { text, review } — review면 방장 확인을 거치게(GitHub 올리기 전).
       let extra = '';
       try {
@@ -237,10 +243,10 @@ function createDispatcher({ queue, members, workers = {}, post, workRoot, getMes
       const files = Array.isArray(outcome?.evidence?.changedFiles) ? outcome.evidence.changedFiles.length : 0;
       // 시간 제한으로 끊긴 건 쉬운 말로("멈춤(PROVIDER_CANCELLED)"만 보고는 왜 멈췄는지 알 수 없었음)
       const timedOut = failure === 'PROVIDER_CANCELLED' && controller.signal.reason === 'timeout';
+      let copied = true; try { copied = writeReport(row.folder, result.markdown, row) !== false; } catch { /* report file is a convenience copy */ }   // 사본이 없는 곳(프로젝트)에선 "report.md를 보라"고 하지 않는다
       const line = timedOut ? t('dispatcher.timeout', { name: row.assignee, id: row.id, min: Math.max(1, Math.round(limitMs / 60000)) })
         : failure ? t('dispatcher.failed', { name: row.assignee, id: row.id, code: failure }) + (failDetail ? ` · HTTP${failDetail}` : '')
-        : t(status === 'review' ? 'dispatcher.review' : 'dispatcher.done', { name: row.assignee, id: row.id, files }) + rbNote;
-      try { writeReport(row.folder, result.markdown, row); } catch { /* report file is a convenience copy */ }
+        : t(status === 'review' ? 'dispatcher.review' : copied ? 'dispatcher.done' : 'dispatcher.donePlain', { name: row.assignee, id: row.id, files }) + rbNote + wrNote;
       latest = current(actor, row.id) || latest;
       if (latest.status !== 'running') return; // 일 뒤 처리 동안 방장이 취소·일시정지
       const end = timedOut ? 'timeout' : failure ? 'failed' : outcome?.evidence?.review === true ? 'incident' : ra.why ? 'result' : status === 'review' ? 'evidence' : 'done';

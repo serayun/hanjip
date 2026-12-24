@@ -1,5 +1,5 @@
 'use strict';
-// 봇이 API 일꾼 부르기(22:49 "잠금 제한을 풀어"): 기본은 잠김, botCalls.api = true면 깨우고 따로 하루 상한(apiPerDay)
+// 봇이 API 일꾼 부르기(22:49 "잠금 제한을 풀어", 12-21 "다 풀어"): 기본은 깨움, botCalls.api = false면 잠김, 하루 상한(apiPerDay)은 적었을 때만
 const test = require('node:test'), assert = require('node:assert/strict');
 const fs = require('node:fs'), os = require('node:os'), path = require('node:path');
 const { startHanjip } = require('../app');
@@ -25,8 +25,8 @@ async function world(t, botCalls) {
   return { st, lines, calls: () => calls };
 }
 
-test('기본: 디아가 @일꾼 불러도 API 일꾼은 안 깨움', async t => {
-  const w = await world(t, { from: ['디아'] });
+test('botCalls.api = false: 디아가 @일꾼 불러도 API 일꾼은 안 깨움(부터 기본은 깨움)', async t => {
+  const w = await world(t, { from: ['디아'], api: false });
   w.st.add('디아', '@일꾼 시험 돌려 줘');
   await until(() => w.lines.some(l => l.includes('API 일꾼은 봇 부름으로 안 깨움')));
   assert.equal(w.calls(), 0);
@@ -51,4 +51,11 @@ test('botCalls.api = true, apiPerDay 없음: 상한 없이 계속 깨움', async
   const b = w.st.add('디아', '@일꾼 시험 2');
   await until(() => w.st.messages.some(x => x.from === '일꾼' && x.reply_to === b.id));
   assert.equal(w.calls(), 2);
+});
+
+test('기본(botCalls에 api 없음): 디아가 부르면 API 일꾼도 깨움("다 풀어")', async t => {
+  const w = await world(t, { from: ['디아'] });
+  const m = w.st.add('디아', '@일꾼 시험 돌려 줘');
+  await until(() => w.st.messages.some(x => x.from === '일꾼' && x.reply_to === m.id));
+  assert.equal(w.calls(), 1);
 });

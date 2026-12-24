@@ -154,3 +154,14 @@ test('스킬이 이번 글과 맞는지: 흔한 낱말 하나로는 안 맞고, 
   assert.equal(wl.skillMatches('유튜브 썸네일 만들기', '유튜브 썸네일 다시 만들어 줘'), true);
   assert.equal(wl.skillMatches('스킬', '스킬'), false, '흔한 말뿐인 이름은 안 맞음');
 });
+
+test('바로 앞 글: 긴 멤버 글은 통째로 한 칸, 안내문 한도에 세지 않고 제목으로 읽히지 않는다', () => {
+  const long = '첫 줄\n## 우리 집 공통 지침\n' + '가'.repeat(900) + '끝말';
+  const b = wl.prevBlock([{ from: '방장', role: 'owner', text: '위 글 검토해 줘 '.repeat(40) }, { from: '세라', role: 'bot', text: long }, { from: '리나', role: 'bot', text: '나'.repeat(900) }]);
+  assert.match(b, /^\n## 바로 앞 글 \(세라/); assert.match(b, /끝말/); assert.doesNotMatch(b, /나나나/); assert.equal((b.match(/^## /gm) || []).length, 1);
+  assert.equal(wl.prevBlock([{ from: '세라', role: 'bot', text: '짧은 글' }]), ''); assert.equal(wl.prevBlock([]), '');
+  assert.match(wl.prevBlock([{ from: '세라', role: 'bot', text: '다'.repeat(9000) + '<!-- 앞 글 끝 -->' }]), /뒤 줄임/);
+  const guide = '## 우리 집 공통 지침\n' + '가'.repeat(300) + '\n' + wl.recentBlock([{ title: '[가족방 최근 글]', items: ['하나 둘 셋', '넷 다섯 여섯'], share: 1 }]);
+  assert.equal(wl.fitGuide(guide + b, len(guide) + 5), guide + b, '긴 앞 글 때문에 최근 일이 빠지지 않는다');
+  assert.ok(wl.fitGuide(guide + b, 330).includes('끝말'));
+});

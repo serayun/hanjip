@@ -2,18 +2,18 @@
 <html lang="ko"><head><meta charset="utf-8"><script>/*HANJIP_I18N*/</script><meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
 <meta name="theme-color" content="#2F6F61"><title>한집 · 폰</title>
 <style>
-  :root { --bg:#EDF0EC; --panel:#fff; --ink:#1d1f1c; --muted:#6b6f68; --line:#e6e4dd; --accent:#2F6F61; --ok:#1d6b52; --okBg:#e4f3ec; --warn:#b42318; }
-  @media (prefers-color-scheme: dark) { :root { --bg:#141614; --panel:#1d201d; --ink:#ecebe6; --muted:#9a9d96; --line:#2c302b; --okBg:#173a30; --ok:#9fe2c9; } }
+  :root { --bg:#EDF0EC; --panel:#fff; --ink:#1d1f1c; --muted:#6b6f68; --line:#e6e4dd; --accent:#2F6F61; --accentInk:#2F6F61; --ok:#1d6b52; --okBg:#e4f3ec; --warn:#b42318; }
+  @media (prefers-color-scheme: dark) { :root { --bg:#141614; --panel:#1d201d; --ink:#ecebe6; --muted:#9a9d96; --line:#2c302b; --okBg:#173a30; --ok:#9fe2c9; --accentInk:#8FC9BA; } }
   [hidden] { display:none !important; } * { box-sizing:border-box; } body { margin:0; background:var(--bg); color:var(--ink); font:15px/1.5 system-ui,-apple-system,"Malgun Gothic",sans-serif; }
   header { position:sticky; top:0; z-index:2; display:flex; align-items:center; gap:10px; padding:12px 16px; background:var(--panel); border-bottom:1px solid var(--line); }
-  header b { flex:1; font-size:16px; } header button { border:0; background:none; color:var(--accent); font:inherit; padding:6px; min-height:40px; }
-  nav { display:flex; gap:6px; padding:10px 16px; } nav button { flex:1; min-height:40px; border:1px solid var(--line); background:var(--panel); color:var(--ink); border-radius:999px; font:inherit; }
+  header b { flex:1; font-size:16px; } header button { border:0; background:none; color:var(--accentInk); font:inherit; padding:6px; min-height:40px; }
+  nav { display:flex; gap:6px; padding:10px 16px; overflow-x:auto; scrollbar-width:none; } nav button { flex:1 0 auto; padding:0 9px; font-size:15px; white-space:nowrap; min-height:40px; border:1px solid var(--line); background:var(--panel); color:var(--ink); border-radius:999px; font-family:inherit; }
   nav button.on { background:var(--accent); color:#fff; border-color:var(--accent); } nav .n { font-size:12px; margin-left:4px; }
   main { padding:0 16px 120px; } .item { display:flex; gap:10px; align-items:center; width:100%; text-align:left; background:var(--panel); border:1px solid var(--line); border-radius:12px; padding:12px; margin-bottom:8px; font:inherit; color:inherit; }
   .item .t { font-weight:600; } .item .p { color:var(--muted); font-size:13px; overflow:hidden; text-overflow:ellipsis; white-space:nowrap; } .item .m { flex:1; min-width:0; }
   .badge { background:var(--accent); color:#fff; border-radius:999px; font-size:12px; padding:1px 8px; }
   .msg { margin:10px 0; } .msg .meta { font-size:12px; color:var(--muted); } .msg .bub { background:var(--panel); border:1px solid var(--line); border-radius:12px; padding:9px 11px; white-space:pre-wrap; word-break:break-word; }
-  .msg.me .bub { background:var(--accent); color:#fff; border-color:var(--accent); }
+  .msg details summary { padding:8px 2px; cursor:pointer; } .msg.me .bub { background:var(--accent); color:#fff; border-color:var(--accent); }
   .compose { position:fixed; left:0; right:0; bottom:0; display:flex; gap:8px; padding:10px 12px calc(10px + env(safe-area-inset-bottom)); background:var(--panel); border-top:1px solid var(--line); }
   .compose textarea { flex:1; min-height:44px; max-height:140px; border:1px solid var(--line); border-radius:12px; padding:10px; font:inherit; background:var(--bg); color:var(--ink); resize:none; }
   .compose button, .btn { min-height:44px; padding:0 16px; border:0; border-radius:12px; background:var(--accent); color:#fff; font:inherit; font-weight:600; }
@@ -28,11 +28,11 @@
 .bd-u{width:100%;min-height:40px;border:1px solid var(--line);border-radius:10px;padding:8px;font:13px monospace;background:var(--bg);color:var(--ink)}a.btn{display:inline-flex;align-items:center;text-decoration:none}
 a.lk{color:inherit;text-decoration:underline;word-break:break-all}.bub code{font-family:monospace;background:rgba(127,127,127,.15);padding:1px 4px;border-radius:4px}
 .cb{position:relative;margin:6px 0;white-space:normal}.cb pre{margin:0;padding:24px 10px 8px;background:rgba(127,127,127,.12);border-radius:8px;overflow-x:auto;white-space:pre-wrap}.cb pre code{background:none;padding:0}
-.cbcopy{position:absolute;top:3px;right:5px;font-size:12px;padding:2px 8px}ul.md,ol.md{margin:4px 0;padding-left:1.3em;white-space:normal}hr.md{border:0;border-top:1px solid var(--line);margin:8px 0}.mh{font-weight:700}.mq{border-left:3px solid var(--line);padding-left:8px}
+.cbcopy{position:absolute;top:3px;right:5px;font-size:12px;padding:2px 8px}ul.md,ol.md{margin:4px 0;padding-left:1.3em;white-space:normal}hr.md{border:0;border-top:1px solid var(--line);margin:8px 0}.mh{font-weight:700}.mq{border-left:3px solid var(--line);padding-left:8px}.mt{overflow-x:auto;white-space:normal;margin:6px 0}.mt table{border-collapse:collapse;font-size:.95em}.mt th,.mt td{border:1px solid var(--line);padding:5px 9px;text-align:left;vertical-align:top}.mt th{font-weight:700}
 </style></head>
 <body>
 <header><button id="back" hidden aria-label="뒤로">‹ 뒤로</button><b id="title">한집</b><span class="hint" id="stat"></span><button id="bell" hidden aria-label="알림">🔕</button></header>
-<nav id="tabs"><button data-tab="rooms" class="on">방</button><button data-tab="review">리뷰<span class="n" id="revN"></span></button><button data-tab="auto">자동화</button><button data-tab="board" id="boardTab" hidden>현황</button></nav>
+<nav id="tabs"><button data-tab="rooms" class="on">방</button><button data-tab="review">검토<span class="n" id="revN"></span></button><button data-tab="wr" id="wrTab" hidden>작업실</button><button data-tab="auto">자동화</button><button data-tab="board" id="boardTab" hidden>현황</button></nav>
 <main id="main"><p class="hint">불러오는 중…</p></main>
 <div class="compose" id="compose" hidden><textarea id="msg" placeholder="@이름 으로 부르면 그 멤버가 깨어나요"></textarea><button id="send">보내기</button></div>
 <script>/*HANJIP_MD*/</script>
@@ -40,7 +40,9 @@ a.lk{color:inherit;text-decoration:underline;word-break:break-all}.bub code{font
 // 한집 폰(외부 연결 · 좁게): 읽기·쓰기·리뷰 확인/취소·자동화 켜고 끄기만. 설정·열쇠·지우기·파일은 PC 한집에서.
 const $ = id => document.getElementById(id);
 const esc = s => String(s ?? '').replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
+const WRS = { queued: '줄 서는 중', running: '도는 중', paused: '멈춤' };
 let S = null, tab = 'rooms', room = null, BD = null, bdAt = 0, calNew = null;
+const drafts = new Map(); const keepDraft = () => { if (!room) return; const v = $('msg').value; if (v.trim()) drafts.set(room, v); else drafts.delete(room); };
 async function api(p, body) {
   const r = await fetch('/m/api/' + p, body ? { method: 'POST', headers: { 'content-type': 'application/json', 'x-hanjip-door': '1' }, body: JSON.stringify(body) } : {});
   if (r.status === 404 && !body) { document.body.innerHTML = '<p style="padding:24px">로그인이 끝났어요. PC 한집에서 📱을 눌러 새 연결 주소로 다시 들어와 주세요.</p>'; throw new Error('gone'); }
@@ -48,11 +50,11 @@ async function api(p, body) {
 }
 const when = iso => { const d = new Date(iso); return isNaN(d) ? '' : `${d.getMonth() + 1}/${d.getDate()} ${String(d.getHours()).padStart(2, '0')}:${String(d.getMinutes()).padStart(2, '0')}`; };
 async function load() {
-  S = await api('state'); $('revN').textContent = S.review.length ? ' ' + S.review.length : ''; $('stat').textContent = S.stopped ? '⛔ 비상정지' : S.running.length ? `일하는 중 ${S.running.length}` : '';
+  S = await api('state'); const need = S.review.length + (S.decisions || []).length; $('revN').textContent = need ? ' ' + need : ''; $('wrTab').hidden = !S.workroom; if (!S.workroom && tab === 'wr') tab = 'rooms'; $('stat').textContent = S.stopped ? '⛔ 비상정지' : S.running.length ? `일하는 중 ${S.running.length}` : '';
   $('boardTab').hidden = !S.board; if (!S.board && tab === 'board') tab = 'rooms';
   // 현황 탭은 5초마다 다시 그리지 않음(30초마다 따로 읽음) — 달력 주소 칸·스크롤이 날아가지 않게
   if (tab === 'board' && !room) { if (Date.now() - bdAt > 30e3) await loadBoard(); return; }
-  if (!room) draw();
+  if (!room && !FN) draw();
 }
 // 📊 현황(0.37): PC 현황판을 폰에 맞게 줄인 것 + 폰 달력 구독
 async function loadBoard() { bdAt = Date.now(); const r = await api('board'); BD = r && !r.error ? r : null; if (tab === 'board' && !room) drawBoard(); }
@@ -69,7 +71,7 @@ function drawBoard() {
   const pj = b.projects || [];
   if (pj.length) h += `<div class="bd-s"><h3><span>프로젝트</span><span>${pj.length}</span></h3>${pj.slice(0, 8).map(p => `<div class="bd-p">${ring(p.pct, 46)}<div class="m"><b translate="no">${esc(p.name)}</b><small>${p.total ? `PLAN ${p.done}/${p.total}` : 'PLAN 없음'}${p.running ? ` · 진행 ${p.running}` : ''}${p.review ? ` · 확인 ${p.review}` : ''}</small></div></div>`).join('')}</div>`;
   const fam = (b.family || []).filter(f => f.busy);
-  if (fam.length) h += `<div class="bd-s"><h3><span>지금 일하는 식구</span><span>${fam.length}</span></h3>${fam.map(f => `<div class="p" translate="no" style="padding:3px 0"><b>${esc(f.name)}</b> · ${esc(f.job)}</div>`).join('')}</div>`;
+  if (fam.length) h += `<div class="bd-s"><h3><span>지금 일하는 멤버</span><span>${fam.length}</span></h3>${fam.map(f => `<div class="p" translate="no" style="padding:3px 0"><b>${esc(f.name)}</b> · ${esc(f.job)}</div>`).join('')}</div>`;
   const c = b.cal || {};
   h += `<div class="bd-s"><h3><span>📅 폰 달력</span><span>${c.on ? '켜짐' : '꺼짐'}</span></h3>`;
   if (!c.ready) h += '<p class="hint">폰 달력은 한집 바깥 문이 https 주소로 켜져 있을 때 쓸 수 있어요.</p>';
@@ -81,13 +83,20 @@ function drawBoard() {
   }
   $('main').innerHTML = h + '</div>';
 }
+// 고른 탭 단추를 옆으로만 굴려 보이게. scrollIntoView는 페이지까지 맨 위로 끌어올려서, 목록을 내려 보는 동안 5초마다 위로 튀었다
+let shownTab = '';
+function showTab() { const n = $('tabs'), b = n.querySelector('.on'); if (!b || shownTab === tab) return; shownTab = tab; n.scrollLeft = b.offsetLeft - n.offsetLeft - (n.clientWidth - b.offsetWidth) / 2; }
 function draw() {
   $('back').hidden = !room; $('compose').hidden = !room; $('tabs').hidden = !!room;
   if (room) return drawRoom();
   $('title').textContent = '한집';
-  document.querySelectorAll('#tabs button').forEach(b => b.classList.toggle('on', b.dataset.tab === tab));
-  if (tab === 'rooms') $('main').innerHTML = S.rooms.map(r => `<button class="item" data-room="${esc(r.id)}"><span>${r.kind === 'project' ? '📁' : r.kind === 'dm' ? '👤' : r.kind === 'seratalk' ? '🌐' : '#'}</span><span class="m"><div class="t">${esc(r.kind === 'seratalk' ? '가족 전체방' : r.name)}</div><div class="p"${r.last ? ' translate="no"' : ''}>${r.last ? esc(r.last.from + ': ' + r.last.text) : '글 없음'}</div></span>${r.unread ? `<span class="badge">${r.unread}</span>` : ''}</button>`).join('');
-  if (tab === 'review') $('main').innerHTML = S.review.map(j => `<div class="item" style="display:block"><div class="t">#${j.id} ${esc(j.who)}${j.project ? ' · 📁 ' + esc(j.project) : ''}</div><div class="p" style="white-space:normal" translate="no">${esc(j.report)}</div>
+  document.querySelectorAll('#tabs button').forEach(b => b.classList.toggle('on', b.dataset.tab === tab)); showTab();
+  if (tab === 'rooms') $('main').innerHTML = ((S.makers || []).length ? '<button class="item" data-fnew="1"><span>🏁</span><span class="m"><div class="t">끝까지 만들기</div><div class="p">한 줄로 적으면 만들고, 한집이 눌러 봐요</div></span></button>' : '') + S.rooms.map(r => `<button class="item" data-room="${esc(r.id)}"><span>${r.kind === 'project' ? '📁' : r.kind === 'dm' ? '👤' : r.kind === 'seratalk' ? '🌐' : '#'}</span><span class="m"><div class="t">${esc(r.kind === 'seratalk' ? '가족 전체방' : r.name)}</div><div class="p"${r.last ? ' translate="no"' : ''}>${r.last ? esc(hjT(r.last.from) + ': ' + (hjAsk.long(r.last) ? hjAsk.line(r.last.text) : (r.last.from === '한집' ? hjT : t => hjHost(t).replace(/^\s*(?:>\s?|#{1,4}\s+|[-*•]\s+)/gm, '').replace(/\*\*|`/g, ''))(r.last.text))) : '글 없음'}</div></span>${r.unread ? `<span class="badge">${r.unread}</span>` : ''}</button>`).join('');
+  if (tab === 'wr') { const w = S.workroom; $('main').innerHTML = `<p class="hint">${w.ready ? '✓ 작업실 준비 끝' : '⚠ 작업실 준비 전(PC 한집 → 설정 → 작업실)'}<br>지우기·합치기는 PC에서</p>` + (w.runs.length ? w.runs.map(r => `<div class="item" style="display:block"><div class="t"><span translate="no">${esc(r.member)}</span> · ${esc(WRS[r.status] || r.status)}${r.wait ? ` · ${esc(r.wait.pos)}번째` : ''}</div><div class="p" translate="no">$ ${esc(r.command)}</div>${r.tail ? `<pre class="hint" style="white-space:pre-wrap;overflow-wrap:anywhere;margin:6px 0 0">${esc(r.tail)}</pre>` : ''}
+      <div class="row">${r.status === 'running' ? `<button class="btn ghost" data-wrk="pause" data-id="${esc(r.id)}">일시정지</button>` : ''}${r.status === 'paused' ? `<button class="btn ghost" data-wrk="resume" data-id="${esc(r.id)}">잇기</button>` : ''}<button class="btn ghost danger" data-wrk="stop" data-id="${esc(r.id)}">끄기</button></div></div>`).join('') : '<p class="hint">지금 작업실에서 도는 일이 없어요.</p>'); return; }
+  if (tab === 'review') $('main').innerHTML = (S.decisions || []).map(g => `<div class="item" style="display:block"><div class="t">${g.login ? '🙋 사람 차례' : '🧭 결정'} #${g.id} · <span translate="no">${esc(g.by)}</span></div><div class="p" style="white-space:pre-line;overflow-wrap:anywhere">${esc(g.question)}${g.detail ? '\n' + esc(g.detail) : ''}</div>
+      ${g.login ? '<div class="hint">로그인은 PC 앞에서 해야 해요(PC 한집 아래 상태줄 ⚠ 문제 → 문제 모아 보기 → 직접 로그인하기). 폰에선 "나중에"를 고르거나, PC에서 로그인한 뒤 여기서 답해도 돼요.</div>' : ''}
+      <div class="row" style="flex-wrap:wrap">${g.options.map(o => `<button class="btn ghost" data-gid="${g.id}" data-gver="${esc(g.ver)}" data-gch="${esc(o)}">${esc(o)}</button>`).join('')}</div></div>`).join('') + S.review.map(j => `<div class="item" style="display:block"><div class="t">#${j.id} ${esc(j.who)}${j.project ? ' · 📁 ' + esc(j.project) : ''}</div><div class="p" style="white-space:normal" translate="no">${esc(j.report)}</div>
       ${j.commit ? `<div class="hint">GitHub 커밋 ${esc(j.commit)} · ${j.pushed ? '올라감' : '확인하면 올라가요'}</div>` : ''}
       <div class="row"><button class="btn" data-ok="${j.id}">${j.commit && !j.pushed ? '확인하고 올리기' : '확인'}</button><button class="btn ghost danger" data-no="${j.id}">취소</button></div><div class="hint">보고서·바뀐 내용 자세히 보기는 PC 한집에서</div></div>`).join('') || '<p class="hint">확인할 일이 없어요 😊</p>';
   if (tab === 'board') { drawBoard(); if (Date.now() - bdAt > 30e3) loadBoard().catch(() => {}); return; }
@@ -95,11 +104,29 @@ function draw() {
 }
 async function drawRoom() {
   const r = S.rooms.find(x => x.id === room); $('title').textContent = r ? (r.kind === 'seratalk' ? '가족 전체방' : r.name) : '';
-  const f = await api('feed?room=' + encodeURIComponent(room)); if (!f.messages) return;
+  const want = room; const f = await api('feed?room=' + encodeURIComponent(want)); if (!f.messages || room !== want || FN) return; // 늦게 온 옛 방 글이 새 방 아래 뜨지 않게(세라 12-20 초보 시험)
   const atBottom = innerHeight + scrollY >= document.body.scrollHeight - 80;
-  $('main').innerHTML = f.messages.map(m => `<div class="msg${m.from === S.owner ? ' me' : ''}"><div class="meta">${esc(m.from)} · ${when(m.at)} · #${m.id}</div><div class="bub" translate="no">${window.HJMD ? HJMD.md(m.text) : esc(m.text)}</div></div>`).join('') || '<p class="hint">글이 없어요</p>';
+  const md = x => window.HJMD ? HJMD.md(x) : esc(x), open = new Set([...document.querySelectorAll('#main details[data-ask][open]')].map(d => d.dataset.ask));   // 펼쳐 둔 글은 새로 그려도 그대로
+  $('main').innerHTML = f.messages.map(m => `<div class="msg${m.from === S.owner ? ' me' : ''}"><div class="meta">${esc(m.from)} · ${when(m.at)}${m.id < 1e9 ? ` · #${m.id}` : ""}</div>${m.from === S.owner && hjAsk.long(m) ? `<div class="bub" translate="no">${md(hjAsk.line(m.text))}</div><details data-ask="${m.id}"${open.has(String(m.id)) ? ' open' : ''}><summary class="hint">멤버에게 보낸 글 전체 보기</summary><div class="bub" translate="no">${md(String(m.text).split('\n').slice(1).join('\n').trim())}</div></details>` : `<div class="bub" translate="no"${m.role === 'system' ? ' data-host="1"' : ''}>${md(m.text)}</div>`}</div>`).join('') || '<p class="hint">글이 없어요</p>';
   if (atBottom) scrollTo(0, document.body.scrollHeight);
-  api('read', { room });
+  api('read', { room }); if (r?.kind === 'project') drawFin(want);
+}
+// 🏁 끝까지 만들기: 맡기기·진행·결과. 여는 건 PC에서
+const FINW = { make: '만들고 있어요', look: '한집이 직접 열어서 눌러 보고 있어요', check: '무엇을 눌러 볼지 정하고 있어요' };
+let FN = null;
+async function drawFin(id) {
+  const s = await api('finish?room=' + encodeURIComponent(id)).catch(() => null); if (!s || s.off || !s.goal || room !== id || FN) return;
+  const box = document.createElement('div'); box.className = 'item'; box.style.display = 'block';
+  const list = (s.checks || []).map(c => `<div class="p" style="white-space:normal">${c.result === 'ok' ? '✅' : c.result === 'fail' ? '❌' : '❔'} <span translate="no">${esc(c.what)}</span></div>`).join('') + (s.step === 'done' ? (s.byHand || []).map(x => `<div class="p" style="white-space:normal">🙋 <span translate="no">${esc(x)}</span></div>`).join('') : '');
+  const t = s.on ? FINW[s.step] || '' : s.step === 'done' ? (s.byHand?.length ? '눌러 본 것은 다 됐어요 · 직접 볼 것이 남았어요' : '다 됐어요') : s.step === 'unseen' ? '멤버는 다 됐다고 해요 · 한집은 확인하지 못했어요' : s.step === 'stuck' ? '막혔어요 · 도움이 필요해요' : '멈췄어요';
+  box.innerHTML = `<div class="t">🏁 <span>${t}</span></div>${s.shot ? `<img src="/m/api/finish/shot?room=${encodeURIComponent(id)}&v=${s.shot}" alt="한집이 열어 본 화면" style="width:100%;border-radius:10px;margin:8px 0;border:1px solid var(--line)">` : ''}${list}
+    <div class="row" style="flex-wrap:wrap">${s.on ? `<button class="btn ghost" data-fdo="stop">멈추기</button>` : (s.step !== 'done' ? '<button class="btn" data-fdo="resume">이어서</button>' : '') + '<button class="btn ghost" data-fnew="1">더하거나 고치기</button>'}</div>${s.open && !s.on ? '<div class="hint">써 보기는 PC 한집에서 [바로 열기]</div>' : ''}`;
+  $('main').append(box); if (innerHeight + scrollY >= document.body.scrollHeight - box.offsetHeight - 120) scrollTo(0, document.body.scrollHeight);
+}
+function drawNew() {
+  $('back').hidden = false; $('compose').hidden = true; $('tabs').hidden = true; $('title').textContent = '끝까지 만들기'; const m = S.makers || [], o = i => m.map((n, k) => `<option${k === i ? ' selected' : ''}>${esc(n)}</option>`).join('');
+  $('main').innerHTML = `<div class="item" style="display:block"><label class="t" for="fg">${FN.room ? '무엇을 더하거나 고칠까요?' : '무엇을 만들까요?'}</label><textarea id="fg" maxlength="2000" style="width:100%;box-sizing:border-box;min-height:110px;margin:8px 0;font:inherit;font-size:16px;padding:10px;border-radius:10px;border:1px solid var(--line);background:var(--bg);color:var(--ink)" placeholder="예: 장 볼 것을 적고, 산 것은 줄이 그어지는 목록"></textarea>
+    <label class="hint">만드는 멤버 <select id="fm" translate="no" style="font-size:16px;min-height:40px;margin:4px 0">${o(0)}</select></label><br><label class="hint">확인할 것을 정하는 멤버 <select id="fc" translate="no" style="font-size:16px;min-height:40px;margin:4px 0">${o(m.length > 1 ? 1 : 0)}</select></label><div class="row"><button class="btn" data-fgo="1">만들기 시작</button></div><p class="err" id="fe" role="alert"></p></div>`; $('fg').focus();
 }
 document.addEventListener('click', async e => {
   const b = e.target.closest('button'); if (!b) return; const d = b.dataset;
@@ -112,12 +139,23 @@ document.addEventListener('click', async e => {
     calNew = d.cal === 'issue' ? { url: r.url, webcal: r.webcal } : null; bdAt = 0; return loadBoard();
   }
   if (d.calcopy) { const i = $('calUrl'); try { await navigator.clipboard.writeText(i.value); b.textContent = '복사됨 ✓'; } catch { i.select(); } return; }
-  if (d.room) { room = d.room; draw(); return setTimeout(() => scrollTo(0, document.body.scrollHeight), 300); }
-  if (b.id === 'back') { room = null; return load(); }
+  // 방마다 쓰던 글은 그 방에만 남긴다(세라 12-20: 1:1 초안이 다른 방에 남던 것)
+  if (d.room) { keepDraft(); room = d.room; $('msg').value = drafts.get(room) || ''; draw(); return setTimeout(() => scrollTo(0, document.body.scrollHeight), 300); }
+  if (d.fnew) { FN = { room: room || '' }; keepDraft(); return drawNew(); }
+  if (d.fdo) { b.disabled = true; const r = await api('finish/' + d.fdo, { room }); if (r.error) alert('못 했어요: ' + r.error); return drawRoom(); }
+  if (d.fgo) { b.disabled = true; const r = await api('finish/start', { room: FN.room, goal: $('fg').value.trim(), maker: $('fm').value, checker: $('fc').value }); b.disabled = false; if (r.error) { $('fe').textContent = { FINISH_GOAL: '만들 것을 2000자 안으로 적어 주세요', FINISH_BUSY: '이 방에서 이미 하고 있는 일이 있어요. 끝나거나 멈춘 뒤에 다시 눌러 주세요', SECRET: '키나 비밀번호처럼 보여서 안 보냈어요' }[r.error] || '못 했어요: ' + r.error; return; } FN = null; await load(); room = r.room; return draw(); }
+  if (b.id === 'back' && FN) { FN = null; $('msg').value = drafts.get(room) || ''; return draw(); }
+  if (b.id === 'back') { keepDraft(); room = null; $('msg').value = ''; return load(); }
+  if (d.gid) { if (!confirm(`#${d.gid}: "${d.gch}"(으)로 정할까요?\n그 멤버에게 바로 답이 가요.`)) return; b.disabled = true; const r = await api('decisions/decide', { id: Number(d.gid), choice: d.gch, ver: d.gver }); if (r.error) alert('못 했어요: ' + r.error); return load(); }
+  if (d.wrk) { if (d.wrk === 'stop' && !confirm('이 작업실 일을 끌까요?\n이미 바뀐 파일은 그대로예요.')) return; b.disabled = true; const r = await api('workroom/run-' + d.wrk, { id: d.id }); if (r.error) alert('못 했어요: ' + r.error); return load(); }
   if (d.ok) { b.disabled = true; const r = await api('approve', { id: Number(d.ok) }); if (r.error) alert('못 했어요: ' + r.error); return load(); }
   if (d.no) { if (!confirm('이 작업을 취소할까요?')) return; const r = await api('cancel', { id: Number(d.no) }); if (r.error) alert('못 했어요: ' + r.error); return load(); }
   if (d.auto) { const on = !b.classList.contains('on'); const r = await api('automations/toggle', { id: d.auto, on }); if (r.error) alert('못 했어요: ' + r.error); return load(); }
-  if (b.id === 'send') { const text = $('msg').value.trim(); if (!text) return; b.disabled = true; let r = await api('send', { room, text }); if (r.error === 'SECRET' && confirm('키나 비밀번호처럼 보여요. 대화에 남으면 멤버들도 봐요. 그래도 보낼까요?')) r = await api('send', { room, text, force: true }); b.disabled = false; if (r.error === 'SECRET') return; if (r.error) return alert('못 보냈어요: ' + r.error); $('msg').value = ''; drawRoom(); }
+  if (b.id === 'send') { const raw = $('msg').value, text = raw.trim(); if (!text) return; const at = room; b.disabled = true; let r = await api('send', { room: at, text }); if (r.error === 'SECRET' && confirm('키나 비밀번호처럼 보여요. 대화에 남으면 멤버들도 봐요. 그래도 보낼까요?')) r = await api('send', { room: at, text, force: true }); b.disabled = false; if (r.error === 'SECRET') return; if (r.error) return alert('못 보냈어요: ' + r.error);
+    // 보낸 방의 보낸 글만 치운다 — 응답이 오기 전에 다른 방으로 갔거나 새로 쓴 글은 그대로(세라 12-20 합격 기준)
+    if ((drafts.get(at) || '').trim() === text) drafts.delete(at);
+    if (room === at && $('msg').value === raw) $('msg').value = '';
+    if (room === at) drawRoom(); }
 });
 // 🔔 폰 알림(멤버가 @방장 하면): 서비스워커 + 웹 푸시. 잠금화면엔 누가·어느 방만.
 const pushOk = 'serviceWorker' in navigator && 'PushManager' in window && 'Notification' in window;
@@ -145,5 +183,5 @@ $('bell').onclick = async () => {
 bellState().catch(() => {});
 document.addEventListener('click', async e => { const cp = e.target.closest && e.target.closest('.cbcopy'); if (!cp) return;
   const c = (cp.parentElement.querySelector('code') || {}).textContent || ''; try { await navigator.clipboard.writeText(c); cp.textContent = '복사됨 ✓'; setTimeout(() => (cp.textContent = '복사'), 1500); } catch (_) { prompt('복사해서 쓰세요', c); } });
-load(); setInterval(() => { load().then(() => { if (room) drawRoom(); }).catch(() => {}); }, 5000);
+load(); setInterval(() => { load().then(() => { if (room && !FN) drawRoom(); }).catch(() => {}); }, 5000);
 </script></body></html>

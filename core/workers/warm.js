@@ -38,6 +38,7 @@ function createWarmPool({ proto = 'agy', firstMs = 45e3, kill = c => { try { c.k
     if (pool.size >= max) { let old = null; for (const [k, s] of pool) if (!s.cur && (!old || s.used < pool.get(old).used)) old = k; if (old) close(old, '자리 부족'); }
     const child = launch();
     const s = { key, child, queue: [], cur: null, buf: '', err: '', conv: '', dead: false, used: now(), idle: null, alive: false, wd: null };
+    child.stdout.setEncoding?.('utf8'); child.stderr?.setEncoding?.('utf8');   // 조각 경계에 걸린 한글이 깨지지 않게(#106)
     child.stdout.on('data', chunk => {
       s.buf += chunk; let i;
       while ((i = s.buf.indexOf('\n')) >= 0) {

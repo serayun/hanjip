@@ -1,4 +1,5 @@
 'use strict';
+const { redactForLog: redact } = require('../shared/secret-guard');
 const { createTranslator } = require('../shared/i18n');
 // Conservative phrase rules, not semantic proof. Summary text never populates evidence.
 const claims = {
@@ -8,15 +9,6 @@ const claims = {
   build: /빌드\s*성공|build\s+(?:succeeded|success(?:ful)?|passed)|ビルド(?:が)?成功/i,
 };
 const uncertain = /(?:\b(?:if|unless|when|would|could|might|not|never|didn't|hasn't|haven't)\b|못했|않았|않음|아니|하면|한다면|하려|예정|なら|たら|場合|ない|ません|なかった|予定)/i;
-// Same secret patterns as B1; kept self-contained so this PR is independently usable.
-function redact(value) {
-  return String(value)
-    .replace(/-----BEGIN [^-]*PRIVATE KEY-----[\s\S]*?(?:-----END [^-]*PRIVATE KEY-----|$)/g, '[REDACTED]')
-    .replace(/\b(?:sk-[a-zA-Z0-9_-]{16,}|gh[pousr]_[a-zA-Z0-9]{20,}|github_pat_[a-zA-Z0-9_]{20,}|AKIA[A-Z0-9]{16})\b/g, '[REDACTED]')
-    .replace(/\beyJ[A-Za-z0-9_-]+\.[A-Za-z0-9_-]+\.[A-Za-z0-9_-]+\b/g, '[REDACTED]')
-    .replace(/((?:api[_-]?key|(?:access[_-]?)?token|password|secret|authorization)["']?\s*[=:]\s*)(["'])(?:\\.|(?!\2)[^\\])*?\2/gi, '$1"[REDACTED]"')
-    .replace(/((?:api[_-]?key|(?:access[_-]?)?token|password|secret|authorization)["']?\s*[=:]\s*["']?)(?:(?:Bearer|Basic|Token)\s+)?[^\s"',;]+/gi, '$1[REDACTED]');
-}
 function safeCommands(commands) {
   return commands.map(command => {
     if (!command || typeof command !== 'object') return command;

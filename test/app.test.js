@@ -92,14 +92,7 @@ test('화면: 같은 PC·토큰만, 상태·피드·보내기·비상정지', as
     assert.equal((await w.req('/api/sns/studio', { method: 'POST', body: '{}' })).status, 409);
     assert.equal(JSON.parse((await w.req('/api/state')).body).packs.some(p => p.id === 'sns'), false);
   }
-  // 대화 속 링크 열기: http(s)만, 브라우저는 정해진 이름만, 없으면 NO_BROWSER
-  assert.equal(JSON.parse((await w.req('/api/open-link', { method: 'POST', body: JSON.stringify({ url: 'file:///C:/x' }) })).body).error, 'LINK_URL');
-  assert.equal(JSON.parse((await w.req('/api/prefs', { method: 'POST', body: JSON.stringify({ browser: 'C:/evil.exe' }) })).body).error, 'PREF_BROWSER');
-  assert.equal((await w.req('/api/prefs', { method: 'POST', body: JSON.stringify({ browser: 'whale' }) })).status, 200);
-  assert.equal(JSON.parse((await w.req('/api/prefs', { method: 'POST', body: JSON.stringify({ windowBrowser: 'C:/evil.exe' }) })).body).error, 'PREF_BROWSER');
-  const wp = JSON.parse((await w.req('/api/prefs', { method: 'POST', body: JSON.stringify({ windowBrowser: 'chrome', openOnBoot: false }) })).body);
-  assert.equal((wp.prefs || wp).windowBrowser, 'chrome'); assert.equal((wp.prefs || wp).openOnBoot, false);
-  assert.equal(JSON.parse((await w.req('/api/open-link', { method: 'POST', body: JSON.stringify({ url: 'https://example.com/a?b=1&c=2' }) })).body).error, 'NO_BROWSER', '이 시험 PC엔 웨일 없음');
+  const wp = JSON.parse((await w.req('/api/prefs', { method: 'POST', body: JSON.stringify({ openOnBoot: false }) })).body); assert.equal((wp.prefs || wp).openOnBoot, false);
   assert.equal((await w.req('/api/stop', { method: 'POST' })).status, 200);
   assert.ok(fs.existsSync(path.join(w.local, 'hanjip-stop')));
   assert.equal(JSON.parse((await w.req('/api/state')).body).stopped, true);
@@ -133,6 +126,7 @@ test('다시 켜진 한집: 옛 열쇠 창은 403(token)→화면이 새로고�
   const old = await w.req('/api/state', { token: 'old-token' });
   assert.equal(old.status, 403); assert.equal(JSON.parse(old.body).error, 'token');
   assert.equal(JSON.parse((await w.req('/api/window-seen', { token: '' })).body).seen, true, '옛 창도 있음으로');
+  assert.match(JSON.parse((await w.req('/api/window-seen', { token: '' })).body).home || '', /^[0-9a-f]{16}$/, '내 데이터 폴더 이름표(다른 계정 한집과 구별)');
   assert.match(fs.readFileSync(path.join(__dirname, '..', 'ui', 'index.html'), 'utf8'), /s\.error === 'token'\) \{ location\.reload\(\)/);
 });
 
@@ -217,8 +211,8 @@ test('한집_창(window-now): 이미 화면이 붙어 있다고 나와도 항상
   fs.rmSync(d, { recursive: true, force: true, maxRetries: 10, retryDelay: 200 });
 });
 
-// 1.1.1: 한집 창 브라우저 고르기 + 윈도 켤 때 창도 열기
-test('한집 창 브라우저: 설정에서 고른 웨일·크롬이 설치돼 있으면 그걸로 앱 창, 없으면 예전대로 엣지', async () => {
+// 브라우저는 고르지 않는다: 깔려 있는 것으로 알아서
+test('한집 창 브라우저: 엣지, 없으면 크롬·웨일을 알아서 · 예전에 고른 값은 안 봄', async () => {
   const { openWindow } = require('../pc/process.cjs');
   const d = fs.mkdtempSync(path.join(os.tmpdir(), 'hj-win-'));
   const env = { HANJIP_LOCAL: d, ProgramFiles: 'C:\\PF', 'ProgramFiles(x86)': 'C:\\PF86', LOCALAPPDATA: 'C:\\LA' };
@@ -226,11 +220,9 @@ test('한집 창 브라우저: 설정에서 고른 웨일·크롬이 설치돼 �
     await openWindow({ env, out: () => {}, run: () => { throw new Error('cmd 안 씀'); }, get: async () => false, up: async () => true, waitMs: 0, exists: f => has.some(h => String(f).endsWith(h)), spawn: (...a) => { sp.push(a); return { unref() {} }; } });
     return sp; };
   let sp = await open({ windowBrowser: 'whale' }, ['whale.exe', 'msedge.exe']);
-  assert.equal(sp.length, 1); assert.match(sp[0][0], /Naver Whale\\Application\\whale\.exe$/); assert.match(sp[0][1][0], /^--app=http:\/\/127\.0\.0\.1:8740\//);
-  sp = await open({ windowBrowser: 'chrome' }, ['chrome.exe', 'msedge.exe']); assert.match(sp[0][0], /Google\\Chrome\\Application\\chrome\.exe$/);
-  sp = await open({ windowBrowser: 'chrome' }, ['msedge.exe']); assert.match(sp[0][0], /msedge\.exe$/, '고른 게 없으면 엣지');
-  sp = await open({ windowBrowser: 'C:\\evil.exe' }, ['msedge.exe', 'evil.exe']); assert.match(sp[0][0], /msedge\.exe$/, '정해진 이름만');
-  sp = await open({}, ['whale.exe', 'msedge.exe']); assert.match(sp[0][0], /msedge\.exe$/, '기본은 엣지');
+  assert.equal(sp.length, 1); assert.match(sp[0][0], /msedge\.exe$/); assert.match(sp[0][1][0], /^--app=http:\/\/127\.0\.0\.1:8740\//);
+  sp = await open({}, ['chrome.exe', 'whale.exe']); assert.match(sp[0][0], /Google\\Chrome\\Application\\chrome\.exe$/, '엣지가 없으면 크롬');
+  sp = await open({}, ['whale.exe']); assert.match(sp[0][0], /Naver Whale\\Application\\whale\.exe$/, '그것도 없으면 웨일');
   fs.rmSync(d, { recursive: true, force: true, maxRetries: 10, retryDelay: 200 });
 });
 
@@ -372,6 +364,25 @@ test('첫 멤버 부르기: 내 이름 바꾸기와 멤버 만들기를 한 번�
   const m = members(); assert.equal(m.length, 2); assert.equal(m[0].name, 'Me'); assert.equal(m[0].role, 'owner'); assert.equal(m[1].name, 'Claude');
 });
 
+// 12-21 새 계정 시험: 같은 PC 다른 윈도 계정의 한집이 그 자리에 있으면 "이미 켜져 있다"며 끝내지 말고 옆자리로
+test('화면 자리를 다른 계정의 한집이 쓰면(데이터 폴더 이름표가 다름) 끝내지 않고 다음 자리로', async t => {
+  const dir = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), 'hanjip-acct-')));
+  const local = path.join(dir, 'local');
+  const saved = process.env.USERPROFILE; process.env.USERPROFILE = dir;
+  const http = require('node:http');
+  const other = http.createServer((q, r) => { r.setHeader('content-type', 'application/json'); r.end(JSON.stringify({ seen: true, home: 'ffffffffffffffff' })); });
+  await new Promise(r => other.listen(0, '127.0.0.1', r));
+  const port = other.address().port;
+  startHanjip({ local, listen: false, log: () => {} }).stop();
+  const f = path.join(local, 'hanjip.json'), c = JSON.parse(fs.readFileSync(f, 'utf8')); c.port = port; c.door = { enabled: false }; fs.writeFileSync(f, JSON.stringify(c));
+  const logs = [];
+  const app = startHanjip({ local, listen: true, log: x => logs.push(x) });
+  t.after(() => { app.stop(); other.close(); if (saved === undefined) delete process.env.USERPROFILE; else process.env.USERPROFILE = saved; fs.rmSync(dir, { recursive: true, force: true, maxRetries: 10, retryDelay: 200 }); });
+  for (let i = 0; i < 40 && app.server.address()?.port !== port + 1; i++) await new Promise(r => setTimeout(r, 100));
+  assert.equal(app.server.address()?.port, port + 1);
+  assert.ok(!logs.some(x => /이미 켜져/.test(x)), '남의 한집을 내 것으로 보지 않음');
+});
+
 test('화면 자리를 다른 프로그램이 쓰면 다음 자리로 옮기고 설정에 적음', async t => {
   const dir = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), 'hanjip-port-')));
   const local = path.join(dir, 'local');
@@ -433,6 +444,23 @@ test('자동 진행: 프로젝트 방 PLAN.md를 실제 앱 경로로 한 줄씩
   assert.ok(feed.some(m => /^@디아 🤖 자동 진행 · PLAN.md 할 일: 창 만들기/.test(m.text)));
   assert.ok(feed.some(m => /^@세라 🤖 자동 진행 · 검토: 디아가/.test(m.text)), '다른 식구가 검토');
   assert.ok(feed.filter(m => /자동 진행/.test(m.text) && m.role === 'owner').every(m => m.mentions.length === 1), '한 번에 한 식구만');
+});
+
+test('끝까지 만들기: 가족방에서 목표만 적으면 새 프로젝트가 생기고 만드는 멤버가 불린다 — 겹쳐 켜기·모르는 멤버·열쇠 든 목표는 거절', async t => {
+  const w = await world(t, { 디아: { kind: 'claude-code', exe: path.join(__dirname, 'fake-claude.js'), keepChat: 0 } });
+  const api = async (p, body) => JSON.parse((await w.req(p, body ? { method: 'POST', body: JSON.stringify(body) } : {})).body);
+  assert.equal((await api('/api/finish/start', { goal: '', maker: '디아' })).error, 'FINISH_GOAL'); assert.equal((await api('/api/finish/start', { goal: 'x', maker: '없음' })).error, 'FINISH_MEMBER');
+  assert.equal((await api('/api/finish/start', { goal: 'sk-ant-api03-' + 'a'.repeat(90), maker: '디아' })).error, 'SECRET');
+  const before = (await api('/api/state')).rooms.length;
+  const r = await api('/api/finish/start', { goal: '장 볼 것을 적는 목록, 산 것은 줄 긋기', maker: '디아', checker: '디아' }); assert.equal(r.ok, true, JSON.stringify(r));
+  const st = await api('/api/state'); assert.equal(st.rooms.length, before + 1, '거절된 시작은 방을 남기지 않는다'); assert.equal(st.rooms.find(x => x.id === r.room).name, '장 볼 것을 적는 목록');
+  assert.match((await api('/api/feed?room=' + r.room)).messages[0].text, /^@디아 만들기 · 장 볼 것을/);
+  assert.equal((await api('/api/finish/stop', { room: r.room })).step, 'stopped'); assert.equal((await api('/api/finish?room=' + r.room)).on, false);
+  assert.equal((await w.req('/api/finish/shot?room=' + r.room)).status, 404); assert.equal((await w.req('/api/finish/shot?room=../../x')).status, 404);
+  assert.equal((await api('/api/finish/open', { room: r.room })).error, 'FINISH_OPEN');
+  assert.equal((await api('/api/finish/start', { goal: '장 볼 것을 적는 목록', maker: '디아' })).ok, true); assert.ok((await api('/api/state')).rooms.some(x => x.name === '장 볼 것을 적는 목록 2'), '같은 이름이면 번호를 붙인다');
+  for (const x of (await api('/api/state')).rooms.filter(x => /^장 볼/.test(x.name))) await api('/api/finish/stop', { room: x.id });
+  await until(async () => (await api('/api/state')).jobs.every(j => !['waiting', 'running'].includes(j.status)), 30000);   // 일이 도는 폴더를 치우지 않게
 });
 
 // 0.29 화면 입장(Defense Factory: 같은 PC의 다른 사용자가 주소만 열어 화면 열쇠를 받던 것)
@@ -640,6 +668,16 @@ test('조용히 넘기지 않음(12-12): 식구 부름이 하루 상한에 닿�
   assert.equal(w.st.messages.some(x => x.reply_to === c.id), false);
 });
 
+test('인계 부름(#160): 앱으로 들어온 멤버가 "@내이름 인계: …"라고 쓰면 PC 안의 자기 몸이 깨어난다 — 켠 집에서만, 보통 자기 언급·잇따른 인계로는 안 깨어난다', async t => {
+  const off = await world(t, undefined, { botCalls: { from: ['디아'] } }); await new Promise(r => setTimeout(r, 150));
+  const x = off.st.add('디아', '@디아 인계: 대화 하나 이어서'); await new Promise(r => setTimeout(r, 900)); assert.equal(off.st.messages.some(m => m.reply_to === x.id), false, '기본은 꺼짐');
+  const w = await world(t, undefined, { botCalls: { from: ['디아'], self: true } }); await new Promise(r => setTimeout(r, 150));
+  const n = w.st.add('디아', '나 @디아 대화 중이야'); const a = w.st.add('디아', '@디아 인계: 대화 하나 이어서');
+  await until(() => w.st.messages.some(m => m.from === '디아' && m.reply_to === a.id), 8000);
+  const b = w.st.add('디아', '@디아 인계: 대화 둘도 이어서'); await new Promise(r => setTimeout(r, 1200));
+  assert.equal(w.st.messages.some(m => m.reply_to === b.id || m.reply_to === n.id), false);
+});
+
 test('구독 멤버는 하루 상한 없음: dailyJobs가 1이어도 공식 프로그램 멤버는 계속 일한다', async t => {
   const w = await world(t, undefined, { dailyJobs: 1 });
   await new Promise(r => setTimeout(r, 150));
@@ -701,13 +739,13 @@ test('가볍게 깨우기(기억 토대 2단계): 큰 기억장·이어짐이 �
     const home = w.app.queue.list({ id: 'owner', name: '방장', role: 'owner' }).at(-1).folder;
     const guide = fs.readFileSync(path.join(home, 'CLAUDE.md'), 'utf8');
     if (light) {
-      assert.ok([...guide].length <= 8000, `안내문 ${[...guide].length}자`);
+      assert.ok([...guide.replace(/\n## 바로 앞 글[\s\S]*?<!-- 앞 글 끝 -->/, '')].length <= 8000, `안내문 ${[...guide].length}자`);
       assert.match(guide, /\n## 최근 일 /); assert.doesNotMatch(guide, /\n## 이어짐 \(/); assert.doesNotMatch(guide, /\n## 가족 전체방 최근 글/);
       if (!/폰 연결은 끊을 때까지/.test(guide)) fs.writeFileSync('/tmp/claude-0/guide-dump.md', guide);
       assert.match(guide, /폰 연결은 끊을 때까지/, '이번 글과 맞는 결정 칸'); assert.match(guide, /50만원 실험 취소/);
       assert.match(guide, /^# 디아 — 한집 작업 폴더 안내\n/, '머리 규칙은 그대로');
       const rec = fs.readFileSync(path.join(w.local, 'data', 'wake-size.jsonl'), 'utf8').trim().split('\n').map(JSON.parse).at(-1);
-      assert.equal(rec.name, '디아'); assert.ok(rec.guide <= 8000);
+      assert.equal(rec.name, '디아'); assert.ok(rec.guide <= 8000 + 1000);   // 바로 앞 글(900자) 한 칸은 한도 밖
     } else {
       assert.ok([...guide].length > 12000, `끄면 예전처럼 큼 ${[...guide].length}`);
       assert.match(guide, /\n## 이어짐 \(/); assert.match(guide, /CLI 몸 · 일 14/);
@@ -751,4 +789,89 @@ test('집 장부: 귓속말·1:1 방에서 방장이 한 말은 모두가 읽는
   const led = fs.readFileSync(file, 'utf8');
   assert.doesNotMatch(led, /귓속말로만/); assert.doesNotMatch(led, /둘만 있는 방/);
   assert.equal(led, '# 집 장부\n## 지금 결정\n');
+});
+
+test('find-cli(1.15): ANTHROPIC_API_KEY가 있으면 Claude Code 카드에 있다는 것만 알리고 값은 안 보냄(세라 12-18)', async t => {
+  const w = await world(t, {});
+  const api = async (p, body) => JSON.parse((await w.req(p, { method: 'POST', body: JSON.stringify(body) })).body);
+  const saved = process.env.ANTHROPIC_API_KEY; t.after(() => { if (saved === undefined) delete process.env.ANTHROPIC_API_KEY; else process.env.ANTHROPIC_API_KEY = saved; });
+  delete process.env.ANTHROPIC_API_KEY;
+  assert.equal((await api('/api/settings/find-cli', { kind: 'claude-code' })).apiKeyEnv, undefined);
+  process.env.ANTHROPIC_API_KEY = 'sk-ant-' + 'x'.repeat(24);
+  const r = await api('/api/settings/find-cli', { kind: 'claude-code' });
+  assert.equal(r.apiKeyEnv, true); assert.equal(JSON.stringify(r).includes('xxxx'), false, '값은 안 나감');
+  assert.equal((await api('/api/settings/find-cli', { kind: 'codex' })).apiKeyEnv, undefined, 'Claude Code만');
+});
+
+test('설정 가져오기 미리 보기(1.16, 교차 검토): 가져오기와 같은 크기까지 받아서, 큰 파일도 미리 보기를 건너뛰지 않음', async t => {
+  const w = await world(t, {});
+  const big = { format: 'hanjip-settings', v: 1, rules: { ask: [], allow: ['배포'] }, workers: {}, pad: 'x'.repeat(30000) };
+  const r = JSON.parse((await w.req('/api/settings/import-preview', { method: 'POST', body: JSON.stringify({ data: big }) })).body);
+  assert.equal(r.ok, true); assert.equal(r.wider.find(x => x.kind === 'allow').to, '배포');
+});
+
+test('공동 작업실: 화면이 보낸 id가 API를 거쳐 지우기까지 그대로 간다(교차 검토), 꺼져 있으면 꺼짐', async t => {
+  const got = [];
+  const fake = { status: async () => ({ state: { id: 'room-aaa' } }), create: async () => ({ ok: true }), backup: async () => ({ ok: true }), remove: async a => { got.push(a); return { ok: true, backup: 'b.tar' }; }, enableWslArgs: () => [] };
+  const w = await world(t, undefined, { __start: { workroomForTest: fake } });
+  const api = async (p, body) => JSON.parse((await w.req(p, body ? { method: 'POST', body: JSON.stringify(body) } : {})).body);
+  assert.strictEqual((await api('/api/workroom')).enabled, true);
+  assert.ok((await api('/api/workroom/remove', { confirm: 'Hanjip-Room', id: 'room-aaa' })).ok);
+  assert.deepStrictEqual(got.map(a => ({ confirm: a.confirm, id: a.id })), [{ confirm: 'Hanjip-Room', id: 'room-aaa' }]);
+  assert.strictEqual(typeof got[0].quiesce, 'function', '실행 잠금·끄기는 지우기 안에서(대상 확인 뒤) — 교차 검토');
+  // 교차 검토: 멈추기·잇기·끄기·바뀐 것·합치기 요청이 길 이름 실수(ReferenceError)로 터지지 않음
+  for (const r of ['run-stop', 'run-pause', 'run-resume']) { const x = await w.req('/api/workroom/' + r, { method: 'POST', body: JSON.stringify({ id: 'run-none' }) }); assert.notStrictEqual(x.status, 500, r); assert.strictEqual(JSON.parse(x.body).error, 'WORKROOM_RUN_NONE', r); }
+  // 화면: 확인창을 열기 전에 id를 잡아 두고, 그 id를 보낸다
+  const ui = fs.readFileSync(path.join(__dirname, '..', 'ui', 'index.html'), 'utf8');
+  const h = ui.slice(ui.indexOf("if (k === 'remove') {"), ui.indexOf("if (k === 'remove') {") + 900);
+  assert.ok(h.indexOf("const id = WR?.state?.id") >= 0 && h.indexOf("const id = WR?.state?.id") < h.indexOf('await ask('), 'id는 확인창 전에');
+  assert.ok(/'\/api\/workroom\/remove', 'POST', \{ confirm: 'Hanjip-Room', id \}/.test(h));
+  // 2.0부터 기본 켬(만들기는 사람이 버튼으로), workroom.enabled: false면 꺼짐
+  const w2 = await world(t);
+  assert.strictEqual(JSON.parse((await w2.req('/api/workroom')).body).enabled, true);
+  const w3 = await world(t, undefined, { workroom: { enabled: false } });
+  assert.strictEqual(JSON.parse((await w3.req('/api/workroom')).body).enabled, false);
+});
+
+// 작업실 다리 입구(2.0 카운슬 12-19): 화면 입장 쿠키 없이 오지만, 표가 맞아야만 — 모르는 표·브라우저·다른 주소는 403
+test('/wr-mcp: 모르는 표·브라우저 표시·이 PC 밖 주소는 거절, 깨진 JSON은 400', async t => {
+  const w = await world(t);
+  const body = JSON.stringify({ jsonrpc: '2.0', id: 1, method: 'ping' });
+  const host = `127.0.0.1:${w.port}`;
+  assert.equal((await w.raw('/wr-mcp', { host, 'x-hanjip-wr': 'ab'.repeat(24) }, 'POST', body)).status, 403);
+  assert.equal((await w.raw('/wr-mcp', { host, 'x-hanjip-wr': 'ab'.repeat(24), 'sec-fetch-site': 'cross-site' }, 'POST', body)).status, 403);
+  assert.equal((await w.raw('/wr-mcp', { host: 'evil.example:80', 'x-hanjip-wr': 'ab'.repeat(24) }, 'POST', body)).status, 403);
+  assert.equal((await w.raw('/wr-mcp', { host }, 'POST', '{nope')).status, 400);
+});
+
+test('비상정지는 작업실 실행도 끔(카운슬 P1)', async t => {
+  let stopped = 0;
+  const fake = { status: async () => ({ state: {} }), enableWslArgs: () => [], exec: { stopAll: async () => { stopped += 1; }, running: () => [{ id: 'r1' }], queue: () => [{ id: 'r2' }] } };
+  const w = await world(t, undefined, { __start: { workroomForTest: fake } });
+  const r = await w.req('/api/stop', { method: 'POST' });
+  assert.equal(r.status, 200); assert.equal(JSON.parse(r.body).workroom, 2); assert.equal(stopped, 1);
+  await w.req('/api/resume', { method: 'POST' });
+});
+
+// 12-21 새 계정 시험: 부팅 뒤 15분 안에 한집이 여러 번 다시 시작해도 "PC가 다시 켜졌어요" 알림은 한 번만
+test('재부팅 알림: 부팅 한 번에 한 번만, 15분 넘으면 안 함, 다음 부팅엔 다시', () => {
+  const { bootFresh } = require('../app');
+  const files = new Map(); const io = { readFileSync: f => { if (!files.has(f)) throw new Error('없음'); return files.get(f); }, writeFileSync: (f, v) => files.set(f, v) };
+  let t = 1_800_000_000_000, up = 120;
+  const o = { file: 'boot-told', io, uptime: () => up, now: () => t };
+  assert.equal(bootFresh(o), true, '부팅 뒤 첫 시작');
+  t += 60_000; up += 60; assert.equal(bootFresh(o), false, '같은 부팅에서 다시 시작');
+  t += 300_000; up += 300; assert.equal(bootFresh(o), false);
+  up = 20 * 60; assert.equal(bootFresh({ ...o, file: 'other' }), false, '15분 넘으면 알림 없음');
+  t += 3_600_000; up = 90; assert.equal(bootFresh(o), true, '다음 부팅엔 다시 알림');
+});
+
+test('기획실 적는 법은 방장이 부탁했을 때만: 멤버가 "기획실에 적었어요"라고 해도 "이어서"에는 안 붙고, 방장이 이어 말하면 "더할 때만"으로 붙는다', async t => {
+  const w = await world(t); await new Promise(r => setTimeout(r, 150));
+  const call = async text => { const m = w.st.add('방장', text); await until(() => w.st.messages.some(x => x.from === '디아' && x.reply_to === m.id));
+    const f = w.app.queue.list({ id: 'owner', name: '방장', role: 'owner' })[0].folder; return fs.readFileSync(path.join(f, 'CLAUDE.md'), 'utf8'); };
+  w.st.add('세라', '🗓 기획실에 2개를 적었어요. 오른쪽 기획실 탭에서 볼 수 있어요.');
+  assert.doesNotMatch(await call('@디아 대화 이어서 해 줘'), /기획실에 적는 법/);
+  assert.match(await call('@디아 대화 기획실에 이번 주 계획 적어 줘'), /기획실에 적는 법 \(이 글에서 부탁함/);
+  assert.match(await call('@디아 대화 수요일은 장보기'), /더하거나 고치는 말일 때만/);
 });

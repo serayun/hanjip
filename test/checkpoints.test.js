@@ -148,3 +148,38 @@ test('되돌리기 ③-2: 큰 파일 목록이 상한을 넘어 잘렸으면(불
   assert.ok(u.conflicts.includes('c.mp4') && !u.restored.includes('c.mp4'), '거짓 성공 없음');
   assert.ok(fs.existsSync(path.join(dir, 'new.txt')) && u.conflicts.includes('new.txt'), '불완전 저장점이면 새 파일도 지우지 않고 알림');
 });
+
+test('저장점 정리는 남긴 시각 순(카운슬 P1: 작업실 합치기의 큰 번호가 엉뚱하게 지워지지 않게) · folderOf', () => {
+  let t = Date.parse('2026-12-19T00:00:00Z');
+  const file = path.join(tmp(), 'cp.json');
+  const cps = createCheckpoints({ file, evidence: {}, now: () => t, max: 3 });
+  const sha = 'a'.repeat(40), sha2 = 'b'.repeat(40), folder = path.resolve('/tmp/x');
+  const rec = id => { t += 1000; return cps.record(id, { folder, start: sha, end: sha2, files: ['f'] }); };
+  rec(1500000000); rec(5); rec(6); rec(7);   // 큰 번호(합치기)가 제일 먼저 남김 → 제일 먼저 지워짐
+  const left = Object.keys(JSON.parse(fs.readFileSync(file, 'utf8'))).map(Number).sort((a, b) => a - b);
+  assert.deepStrictEqual(left, [5, 6, 7]);
+  rec(1700000000);
+  assert.deepStrictEqual(Object.keys(JSON.parse(fs.readFileSync(file, 'utf8'))).map(Number).sort((a, b) => a - b), [6, 7, 1700000000], '새 합치기 기록은 남음');
+  assert.strictEqual(cps.folderOf(7), folder); assert.strictEqual(cps.folderOf(5), null);
+});
+
+test('다시 만들 수 있는 폴더는 저장점에서 뺌(카운슬 2회차): node_modules 6천 개·유니티 Library가 있어도 저장점이 생기고, 되돌리기는 그 폴더를 안 건드림', () => {
+  const dir = tmp(), ev = createGitEvidence();
+  w(dir, 'Assets/Player.cs', 'v1'); w(dir, 'ProjectSettings/p.asset', 'p');
+  for (let i = 0; i < 6000; i++) w(dir, `node_modules/pkg${i % 60}/f${i}.js`, 'x');
+  w(dir, 'Library/ArtifactDB', 'cache'); w(dir, 'Assets/Library/mine.txt', 'keep');
+  const before = ev.before(dir); assert.ok(before?.sha, '6천 개가 있어도 저장점이 생김');
+  assert.deepEqual([...before.regen].sort(), ['Library', 'node_modules']);
+  w(dir, 'Assets/Player.cs', 'v2'); w(dir, 'Library/ArtifactDB', 'cache2'); w(dir, 'node_modules/new/x.js', 'n');
+  const after = ev.after(dir, before.sha, []);
+  const files = ev.changed(dir, before.sha, after.sha);
+  assert.deepEqual(files, ['Assets/Player.cs'], '뺀 폴더 안 변경은 증거에 안 잡힘');
+  const cps = createCheckpoints({ file: path.join(tmp(), 'cp.json'), evidence: ev });
+  cps.record(9, { folder: dir, start: before.sha, end: after.sha, files });
+  cps.undo(9);
+  assert.equal(r(dir, 'Assets/Player.cs'), 'v1'); assert.equal(r(dir, 'Library/ArtifactDB'), 'cache2'); assert.ok(fs.existsSync(path.join(dir, 'node_modules/new/x.js')));
+  // 유니티가 아닌 폴더의 뿌리 Library는 그대로 저장점에 들어감
+  const plain = tmp(); w(plain, 'Library/doc.md', 'd');
+  const b2 = ev.before(plain); assert.deepEqual(b2.regen, []);
+  assert.deepEqual(ev.changed(plain, b2.sha, (w(plain, 'Library/doc.md', 'e'), ev.after(plain, b2.sha, []).sha)), ['Library/doc.md']);
+});

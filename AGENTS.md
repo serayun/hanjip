@@ -7,7 +7,7 @@ To install Hanjip for someone, read `INSTALL_FOR_AI.md` instead.
 ## Ground rules of the code
 
 1. **Node.js 22+, built-in modules only.** No `npm install`, no build step. Do not add dependencies.
-2. **People decide money, publishing and deleting.** Never add a path where a member can spend, post publicly or delete for good without the owner's click.
+2. **People decide money and deleting.** Never add a path where a member can spend or delete for good without the owner's click. Posting and sending are allowed when the owner asked for the job.
 3. **Nothing leaves the PC unless the owner sends it.** Servers listen on `127.0.0.1`. No telemetry.
 4. **Secrets stay in the key store** (`core/keys.js`). Not in config, logs, errors or API responses.
 5. **Text on screen is written in Korean in the source** and translated through `ui/lang/*.json` (page) and `i18n/*.json` (messages from the server). After you change screen text run `node pc/i18n-extract.cjs`, then add the new keys to every language file. `node test/i18n.test.js` fails if one is missing.
@@ -33,6 +33,7 @@ A safe first change that shows the whole loop:
 | add an API call for the page | `web.js` — GET routes in the `p === '…'` block, POST routes in the `switch` |
 | add a tool for AI apps that join over MCP | `hall/tools.js`, served by `door.js` |
 | add a plugin | copy `plugins/board/` (smallest complete one): `plugin.json`, server module wired in `app.js` and `web.js`, a `*-ui.js` file listed in `web.js` |
+| change the shared workroom (WSL room, member spaces, merge, GPU line) | `core/workroom/` — keep `test/workroom*.test.js` passing; the fence and the delete/restore checks are safety code |
 | add an AI company for API-key members | `config/providers.json` |
 | change limits (jobs per day, minutes per job) | Settings in the window, stored in `HanjipData/hanjip.json` |
 
@@ -48,4 +49,5 @@ A safe first change that shows the whole loop:
 - Hanjip does not watch its settings file. Change settings in the window (Settings → Save and restart); if you edit `HanjipData/hanjip.json` by hand, restart Hanjip yourself (`node pc/process.cjs stop`, then `start`). Do not edit it while a job is running.
 - Project folders: one member works in a folder at a time, and each job is snapshotted before and after. Do not bypass `core/checkpoints.js`.
 - `core/gate.js` (who may open the page) and `shared/secret-guard.js` (finding keys before they are stored or sent) are safety code. Change them only when asked to, and keep their tests passing.
+- `core/workroom/room.js` (the fence, backup checks) is safety code too, and WSL is not a complete security boundary — say so.
 - Members run with the owner's user permissions. Hanjip is not a sandbox; do not describe it as one.

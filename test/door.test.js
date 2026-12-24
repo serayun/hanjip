@@ -79,6 +79,7 @@ test('속도 제한: 식구마다 분당 상한', async t => {
 test('방장 폰: /o/방장열쇠는 막힘, 1회용 /p/ → 세션 쿠키(열쇠 아님) → /m, 좁은 길만, 다른 사이트 요청 거절', async t => {
   const calls = [], T = 'e'.repeat(63) + 'f'; let used = false;
   const phone = { state: () => ({ owner: '방장', rooms: [], review: [], running: [], automations: [] }), feed: room => (room === 'r1' ? [{ id: 1, text: 'hi' }] : null),
+    finish: { status: id => ({ step: id === 'r1' ? 'done' : '' }), shot: () => null },
     call: async (p, j) => { calls.push([p, j]); return { ok: true }; }, pairOk: tok => tok === T && !used, pairTake: tok => (tok === T && !used ? (used = true) : false) };
   const { base, d } = await setup(t, { phone });
   assert.equal((await fetch(`${base}/m`)).status, 404, '쿠키 없으면 없는 척');
@@ -93,12 +94,19 @@ test('방장 폰: /o/방장열쇠는 막힘, 1회용 /p/ → 세션 쿠키(열�
   assert.equal(await (await fetch(`${base}/m`, { headers: ck })).text(), '<p>폰</p>');
   assert.equal((await (await fetch(`${base}/m/api/state`, { headers: ck })).json()).owner, '방장');
   assert.deepEqual((await (await fetch(`${base}/m/api/feed?room=r1`, { headers: ck })).json()).messages, [{ id: 1, text: 'hi' }]);
+  // 끝까지 만들기: 폰에선 맡기기·진행·결과까지(여는 길은 없음)
+  assert.equal((await (await fetch(`${base}/m/api/finish?room=r1`, { headers: ck })).json()).step, 'done'); assert.equal((await fetch(`${base}/m/api/finish?room=r1`)).status, 404); assert.equal((await fetch(`${base}/m/api/finish/shot?room=r1`, { headers: ck })).status, 404);
+  assert.equal((await fetch(`${base}/m/api/finish/open`, { method: 'POST', headers: { ...ck, 'x-hanjip-door': '1' }, body: '{}' })).status, 404);
   const post = (p, body, extra = {}) => fetch(`${base}/m/api/${p}`, { method: 'POST', headers: { ...ck, 'content-type': 'application/json', 'x-hanjip-door': '1', ...extra }, body: JSON.stringify(body) });
   assert.equal((await post('send', { room: 'r1', text: '폰에서' })).status, 200);
   assert.equal((await post('send', { room: 'r1', text: 'x' }, { 'x-hanjip-door': '' })).status, 403, '우리 화면 머리글 없으면 거절');
   assert.equal((await post('send', { room: 'r1', text: 'x' }, { 'sec-fetch-site': 'cross-site' })).status, 403);
   for (const p of ['settings/save', 'settings/key', 'update/apply', 'rooms/delete', 'restart', 'stop', 'avatar']) assert.equal((await post(p, {})).status, 404, p);
-  assert.deepEqual(calls.map(c => c[0]), ['/api/send']);
+  // 6단계: 결정 고르기·작업실 실행 멈추기·잇기·끄기는 폰에서 되고, 지우기·합치기·되살리기·되돌리기는 PC에서만
+  for (const p of ['decisions/decide', 'workroom/run-stop', 'workroom/run-pause', 'workroom/run-resume']) assert.equal((await post(p, { id: 1 })).status, 200, p);
+  assert.ok(calls.some(c => c[0] === '/api/decisions/decide'));
+  for (const p of ['workroom/remove', 'workroom/cell-merge', 'workroom/restore', 'workroom/cell-undo', 'workroom/create', 'hand/login', 'decisions/cancel']) assert.equal((await post(p, {})).status, 404, p);
+  assert.deepEqual(calls.map(c => c[0]), ['/api/send', '/api/decisions/decide', '/api/workroom/run-stop', '/api/workroom/run-pause', '/api/workroom/run-resume']);
   // 방장 열쇠를 바꾸면 폰 로그인도 풀림
   const changed = MEMBERS.map(m => (m.role === 'owner' ? { ...m, key: K('9') } : m));
   fs.writeFileSync(path.join(d, 'members.json'), JSON.stringify({ members: changed }));
@@ -133,9 +141,14 @@ test('한집 전체: 문 켜면 화면 전체방이 한집 안 가족방에 붙�
   assert.ok(feed.some(m => m.id === 901 && m.from === '세라'), '화면 전체방에 보임');
   // 📱 폰 연결: 방장 열쇠는 안 나가고 10분·1회용 주소만, GET은 버튼 화면(안 닳음), POST에서 한 번만(교차 검토)
   const link = app.hall.phoneLink();
-  assert.match(link.url, /^http:\/\/127\.0\.0\.1:8730\/p\/[a-f0-9]{64}$/); assert.equal(link.url.includes(K('a')), false, '방장 열쇠 아님');
+  assert.match(link.url, /^http:\/\/127\.0\.0\.1:\d+\/p\/[a-f0-9]{64}$/); assert.equal(link.url.includes(K('a')), false, '방장 열쇠 아님');
+  // 바깥 주소가 없는 집은 outside가 거짓이고(화면이 QR 대신 안내), 주소의 문 번호는 실제로 연 번호
+  assert.equal(link.outside, link.url.startsWith('https://')); if (!link.outside) assert.ok(link.url.startsWith(`http://127.0.0.1:${port}/`));
   const tok = link.url.split('/p/')[1], P = `http://127.0.0.1:${port}/p/${tok}`;
-  const page = await fetch(P); assert.equal(page.status, 200); assert.match(await page.text(), /이 폰 연결하기/);
+  const page = await fetch(P, { headers: { 'accept-language': 'ko-KR,ko;q=0.9,en;q=0.8' } }); assert.equal(page.status, 200); assert.match(await page.text(), /이 폰 연결하기/);
+  assert.match(await (await fetch(P, { headers: { 'accept-language': 'ja-JP' } })).text(), /このスマホをつなぐ/, '폰 언어로(세라 12-18)');
+  const en = await (await fetch(P, { headers: { 'accept-language': 'zh-CN,zh;q=0.9' } })).text();
+  assert.match(en, /Connect this phone/, '없는 언어는 영어'); assert.doesNotMatch(en, /방장/, '확인 화면에 이름 없음');
   assert.equal((await fetch(P)).status, 200, '미리보기가 여러 번 열어도 안 닳음');
   assert.equal((await fetch(P, { method: 'POST' })).status, 403, '머리글 없으면 거절');
   const ok = await fetch(P, { method: 'POST', headers: { 'x-hanjip-door': '1' } });
@@ -379,4 +392,53 @@ test('방장 폰: 끊기는 파일에 적힌 뒤에만 성공, 살아 있는 연
   assert.equal(door.phones.revoke('all'), 1); assert.equal(door.phones.alive(h), false);
   assert.equal((await fetch(`${base}/m`, { headers: ck })).status, 404);
   assert.deepEqual(JSON.parse(fs.readFileSync(path.join(d, 'phone-sessions.json'), 'utf8')), {});
+});
+
+// 교차 검토 P1(12-21): 다른 윈도 계정의 한집이 문을 쓰고 있으면 다시 시도하지 않는다 — 그 집이 꺼진 뒤 문을 잡아 그 집 열쇠를 받지 않게
+test('문 자리: 내 옛 프로세스(같은 이름표)일 때만 다시 시도 — 다른 집·모름·확인 중 꺼짐이면 멈춤', async t => {
+  const d = fs.mkdtempSync(path.join(os.tmpdir(), 'hj-door2-')); t.after(() => fs.rmSync(d, { recursive: true, force: true, maxRetries: 10, retryDelay: 200 }));
+  fs.writeFileSync(path.join(d, 'members.json'), JSON.stringify({ members: MEMBERS }));
+  const store = createStore(path.join(d, 'data')), tools = createTools(store, () => []);
+  const http = require('node:http');
+  // 다른 집 문 흉내: /health가 다른 이름표를 냄
+  const other = http.createServer((q, r) => { r.setHeader('content-type', 'application/json'); r.end(JSON.stringify({ ok: true, door: 'hanjip', home: 'bbbbbbbbbbbbbbbb' })); });
+  await new Promise(r => other.listen(0, '127.0.0.1', r)); t.after(() => other.close());
+  const port = other.address().port;
+  const logs = [];
+  const door = createDoor({ hallDir: d, store, tools, home: 'aaaaaaaaaaaaaaaa', log: l => logs.push(l), uiFile: path.join(d, 'm.html') });
+  t.after(() => door.close());
+  door.open(port);
+  for (let i = 0; i < 30 && !door.status().otherHouse; i++) await new Promise(r => setTimeout(r, 50));
+  assert.equal(door.status().otherHouse, true);
+  assert.equal(door.status().open, false);
+  assert.ok(logs.some(l => /다른 윈도 계정의 한집/.test(l) && /다시 시도 안 함/.test(l)));
+  assert.ok(!logs.some(l => /20초마다 다시/.test(l)), '다른 집이면 다시 시도 안 함');
+  // 내 /health는 내 이름표를 냄
+  await new Promise(r => door.server.listen(0, '127.0.0.1', r));
+  const h = await (await fetch(`http://127.0.0.1:${door.server.address().port}/health`)).json();
+  assert.equal(h.home, 'aaaaaaaaaaaaaaaa');
+  // 모르는 프로그램이면 다시 시도 안 함(교차 검토: 확인 못 하면 멈춤)
+  const plain = http.createServer((q, r) => r.end('old'));
+  await new Promise(r => plain.listen(0, '127.0.0.1', r)); t.after(() => plain.close());
+  const logs2 = [];
+  const door2 = createDoor({ hallDir: d, store, tools, home: 'aaaaaaaaaaaaaaaa', log: l => logs2.push(l), uiFile: path.join(d, 'm.html') });
+  t.after(() => door2.close());
+  door2.open(plain.address().port);
+  for (let i = 0; i < 30 && !door2.status().blocked; i++) await new Promise(r => setTimeout(r, 50));
+  assert.equal(door2.status().blocked, true); assert.equal(door2.status().otherHouse, false);
+  assert.ok(!logs2.some(l => /다시$|20초 뒤 다시/.test(l)), '확인 못 하면 다시 시도 안 함');
+  // 확인 도중 상대가 꺼지면(응답 없음) 멈춤 — peek이 null을 돌려주는 경우
+  const logs3 = [];
+  const door3 = createDoor({ hallDir: d, store, tools, home: 'aaaaaaaaaaaaaaaa', log: l => logs3.push(l), uiFile: path.join(d, 'm.html'), peek: async () => null });
+  t.after(() => door3.close());
+  door3.open(port);
+  for (let i = 0; i < 30 && !door3.status().blocked; i++) await new Promise(r => setTimeout(r, 50));
+  assert.equal(door3.status().blocked, true);
+  // 내 옛 프로세스(같은 이름표)면 다시 시도
+  const logs4 = [];
+  const door4 = createDoor({ hallDir: d, store, tools, home: 'aaaaaaaaaaaaaaaa', log: l => logs4.push(l), uiFile: path.join(d, 'm.html'), peek: async () => ({ door: 'hanjip', home: 'aaaaaaaaaaaaaaaa' }) });
+  t.after(() => door4.close());
+  door4.open(port);
+  for (let i = 0; i < 30 && !logs4.length; i++) await new Promise(r => setTimeout(r, 50));
+  assert.ok(logs4.some(l => /20초 뒤 다시/.test(l))); assert.equal(door4.status().blocked, false);
 });

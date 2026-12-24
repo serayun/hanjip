@@ -14,7 +14,7 @@ function extractMentions(text, members) {
   const names = new Set(members.filter(m => m.role !== 'owner').map(m => m.name)), all = new Set(members.map(m => m.name));
   const found = new Set();
   for (const [, name] of mentionTokens(text)) {
-    if (name === 'everyone' || name === '모두') for (const n of all) found.add(n);
+    if (name === 'everyone' || name === '모두' || name === 'all') for (const n of all) found.add(n);
     else if (IDLE.has(name)) { const n = pickIdle([...names].filter(x => !found.has(x))); if (n) found.add(n); }
     else if (all.has(name)) found.add(name);
   }

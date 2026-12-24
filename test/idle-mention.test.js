@@ -20,3 +20,9 @@ test('@한가한식구·@idle은 고르는 함수가 정한 멤버 하나, 없�
   assert.deepEqual(mentions('@디아만', ['디아', '세라']), []);
   setIdlePicker(null);
 });
+
+test('가족방 저장 글의 @all도 @모두처럼 모두(12-20 #6638)', () => {
+  const ms = [{ name: '방장', role: 'owner' }, { name: '디아', role: 'bot' }, { name: '세라', role: 'bot' }];
+  assert.deepEqual(extractMentions('@all 출근', ms).sort(), ['디아', '세라', '방장'].sort());
+  assert.deepEqual(extractMentions('@allison 안녕', ms), []);
+});

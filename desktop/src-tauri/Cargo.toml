@@ -1,6 +1,6 @@
 [package]
 name = "hanjip-desktop"
-version = "0.1.0"
+version = "2.0.0"
 description = "Hanjip window: starts Hanjip with the bundled Node.js and shows it in its own window"
 edition = "2021"
 license = "MIT"

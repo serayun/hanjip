@@ -45,8 +45,9 @@ test('설정 저장: 검사 통과한 것만, 가족 이름·세라톡 밖 주�
   bad({ workers: { 디아: { kind: 'claude-code', exe: path.join(dir, 'none.exe') } } }, 'CONFIG_EXE');
   bad({ seratalk: { url: 'https://evil.example/' } }, 'CONFIG_SERATALK_URL');
   bad({ workRoot: 'relative/path' }, 'CONFIG_WORKROOT');
-  bad({ dailyJobs: 0 }, 'CONFIG_DAILYJOBS');
+  bad({ dailyJobs: -1 }, 'CONFIG_DAILYJOBS');
   assert.equal(fs.readFileSync(path.join(local, 'hanjip.json'), 'utf8'), before, '거절되면 파일 그대로');
+  assert.equal(s.save({ dailyJobs: 0 }).dailyJobs, 0, '0 = 상한 없음');
 
   const g = s.save({ dailyJobs: 7, jobMinutes: 30, seratalk: { url: 'http://127.0.0.1:9999/' },
     workers: { 디아: { kind: 'claude-code', exe: fakeExe }, 일꾼: { kind: 'api', provider: 'venice', model: 'z-ai-glm-5-3' } } });

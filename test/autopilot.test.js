@@ -276,3 +276,12 @@ test('자동 진행 1.12.3: 검토자 답이 ⛔로 시작하면 통과가 아�
   assert.match(w.plan(), /- \[!\] @디아 창 만들기/);
   assert.equal(w.ap.status(w.r.id).paused, 'incomplete');
 });
+
+test('자동 진행: 멤버가 "일부"라고 보고하면 끝에 다 마쳤다고 하지 않고, "실패"면 [!]로 둔다(12-23 피자 가게)', t => {
+  const w = world(t, { reviewers: [] }), said = () => w.last().text;
+  w.ap.set(w.r.id, { on: true, reviewers: [] });
+  w.reply('디아', 'made it\n\nResult: partial · Did: wrote it · Left: run it · Files changed: 2');
+  assert.match(w.plan(), /- \[x\] @디아 창 만들기/); assert.equal(w.ap.status(w.r.id).part, 1);
+  for (let i = 0; i < 6 && w.ap.status(w.r.id).on; i++) w.reply(w.ap.status(w.r.id).who, i ? '했어\n\n결과: 성공 · 한 일: x · 남은 것: 없음 · 바뀐 파일: 1' : '결과: 실패 · 한 일: x · 남은 것: y · 바뀐 파일: 0');
+  assert.equal(w.ap.status(w.r.id).on, false); assert.match(w.plan(), /- \[!\]/); assert.match(said(), /일부만 했다"고 한 일이 1개/); assert.equal(w.ap.status(w.r.id).part, 1);
+});

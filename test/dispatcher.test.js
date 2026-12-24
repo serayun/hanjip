@@ -180,7 +180,7 @@ test('일마다 다른 시간 제한: timeoutFor가 주는 값으로 끊고, 일
   const s3 = setup(t, { dispatcher: { timeoutFor: () => 2147483648, workers: { 디아: async ({ limitMs }) => { big = limitMs; return { summary: 'ok', evidence: { changedFiles: [] } }; } } } });
   s3.dispatcher.wake('디아', 7);
   await until(() => big !== null);
-  assert.equal(big, 6 * 3600e3);
+  assert.equal(big, 24 * 3600e3);
 });
 
 test('worker failure: review with a code only, no model text or error message leaks', async t => {
@@ -431,10 +431,10 @@ test('답 가림(교차 검토): SHA-256 지문은 그대로, 이 집 실제 열
 });
 
 // Defense Factory 11-16 남은 지적(봇 호출 격리): 일꾼에게 누가 불렀는지 알려 줌 — 방장 글이 확실할 때만 owner
-test('누가 불렀나: 방장 글은 owner, 가족 식구가 부르면 family, 명단에 없는 보낸 이·자기 자신은 bot', async t => {
+test('누가 불렀나: 방장 글은 owner, 가족 식구가 부르면 family, 명단에 없는 보낸 이·자기 자신은 bot, 앱에서 넘긴 인계는 family', async t => {
   const seen = [];
   const worker = async job => { seen.push([job.messageId, job.caller]); fs.mkdirSync(job.folder, { recursive: true }); return { summary: '답', evidence: complete }; };
-  const s = setup(t, { messages: { 10: { from: '디아', to: [], mentions: ['세라'], botCall: true }, 12: { from: '방장', to: [], mentions: ['세라'] }, 14: { from: '낯선이', to: [], mentions: ['세라'], botCall: true }, 16: { from: '세라', to: [], mentions: ['세라'], botCall: true } },
+  const s = setup(t, { messages: { 10: { from: '디아', to: [], mentions: ['세라'], botCall: true }, 12: { from: '방장', to: [], mentions: ['세라'] }, 14: { from: '낯선이', to: [], mentions: ['세라'], botCall: true }, 16: { from: '세라', to: [], mentions: ['세라'], botCall: true }, 18: { from: '세라', to: [], mentions: ['세라'], botCall: true, hand: true } },
     dispatcher: { workers: { 세라: worker }, requireDirect: true, ownerOnly: true, allowBot: env => env.botCall === true } });
   assert.equal(s.dispatcher.wake('세라', 12), true);
   await until(() => s.posts.length === 1);
@@ -444,7 +444,9 @@ test('누가 불렀나: 방장 글은 owner, 가족 식구가 부르면 family, 
   await until(() => s.posts.length === 3);
   assert.equal(s.dispatcher.wake('세라', 16), true);
   await until(() => s.posts.length === 4);
-  assert.deepEqual(seen, [[12, 'owner'], [10, 'family'], [14, 'bot'], [16, 'bot']]);
+  assert.equal(s.dispatcher.wake('세라', 18), true);
+  await until(() => s.posts.length === 5);
+  assert.deepEqual(seen, [[12, 'owner'], [10, 'family'], [14, 'bot'], [16, 'bot'], [18, 'family']], '인계(hand)로 확인된 자기 부름만 가족 권한');
 });
 
 test('1.0 끄기(shutdown): 하던 일은 멈추고, 줄 서 있던 다음 일은 시작하지 않고, 새 부름도 안 받음', async t => {
@@ -498,4 +500,26 @@ test('끝난 까닭(12-12): 한집이 일마다 end를 적는다 — 끝남·증
   }
   assert.equal(by[7], 'done'); assert.equal(by[8], 'evidence'); assert.equal(by[9], 'incident'); assert.equal(by[10], 'failed'); assert.equal(by[12], 'timeout');
   assert.ok(['result', 'evidence'].includes(by[11]), '멤버가 일부라고 적은 일은 끝남이 아님: ' + by[11]);
+});
+
+test('작업실에서 일했으면 "실제로 바뀐 파일 없음"으로 잡지 않고 작업실 창을 가리킴(12-20 초보 시험)', async t => {
+  const worker = async ({ messageId }) => {
+    const sum = '+1 단추 만들었어\n\n결과: 성공 · 한 일: 단추 · 남은 것: 없음 · 바뀐 파일: 1';
+    if (messageId === 7) return { summary: sum, evidence: { ...complete, changedFiles: [], workroom: ['workroom_cell', 'workroom_run'] } };
+    return { summary: sum, evidence: { ...complete, changedFiles: [] } };
+  };
+  const s = setup(t, { dispatcher: { workers: { 디아: worker } } });
+  s.dispatcher.wake('디아', 7); s.dispatcher.wake('디아', 8);
+  await until(() => s.posts.length === 2);
+  const p7 = s.posts.find(p => /#\d+/.test(p.text) && /작업실/.test(p.text)), p8 = s.posts.find(p => p !== p7);
+  assert.ok(p7, '작업실 안내가 붙음'); assert.ok(!/실제로 바뀐 파일이 없음/.test(p7.text));
+  assert.match(p8.text, /실제로 바뀐 파일이 없음/, '작업실을 안 쓴 일은 예전처럼 대조');
+});
+
+test('끝까지 만들기: "못 돌려 봐서 일부"는 한집이 이어서 확인하니 완료로, 실패와 보통 일의 일부는 확인 필요(12-23)', async t => {
+  let say = 'partial', house = true;
+  const worker = async job => { fs.mkdirSync(job.folder, { recursive: true }); return { summary: `Made it.\n\nResult: ${say} · Did: x · Left: try it · Files changed: 1`, evidence: complete }; };
+  const msg = { from: '방장', to: [], mentions: ['세라'] }, s = setup(t, { messages: { 1: msg, 2: msg, 3: msg }, dispatcher: { workers: { 세라: worker }, requireDirect: true, selfChecked: () => house } });
+  const run = async (id, n) => { assert.equal(s.dispatcher.wake('세라', id), true); await until(() => s.posts.length === n); return s.rows().find(r => r.id === n).status; };
+  assert.equal(await run(1, 1), 'completed'); say = 'failed'; assert.equal(await run(2, 2), 'review'); say = 'partial'; house = false; assert.equal(await run(3, 3), 'review');
 });

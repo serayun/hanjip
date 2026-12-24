@@ -119,14 +119,13 @@ test('이어짐: 집 전체 공책 한 권 — 1:1방도 같은 줄 (방 대화�
   assert.doesNotMatch(family, /가족방 최근 글/, '가족방 글 통째 싣기는 없어짐');
 });
 
-test('웹 모드 안내에는 허용 폴더(읽기·쓰기) 줄과 git·gh 줄이 없다', () => {
+test('"다 풀어": 웹 일도 허용 폴더·git·gh 안내가 실림. 보낸 이 모르는 일만 폴더 안', () => {
   const { guideFor } = require('../core/workers/cli-agent');
   if (typeof guideFor !== 'function') return; // 내보내지 않는 판이면 건너뜀
   const g = guideFor('디아', 'Claude', '', '', true, [{ path: 'D:/x', write: true }], [], false, '방장', false, 'claude-code');
-  assert.doesNotMatch(g, /읽기·쓰기/);
-  assert.doesNotMatch(g, /git·gh로/);
-  const plain = guideFor('디아', 'Claude', '', '', false, [], [], false, '방장', false, 'claude-code');
-  assert.doesNotMatch(plain, /git·gh로 .*열어 봐/, '셸 없는 식구에게 git·gh를 권하지 않음');
+  assert.match(g, /읽기·쓰기/); assert.match(g, /git·gh/);
+  const low = guideFor('디아', 'Claude', '', '', false, [{ path: 'D:/x', write: true }], [], false, '방장', true, 'claude-code');
+  assert.doesNotMatch(low, /읽기·쓰기/); assert.doesNotMatch(low, /git·gh로 .*열어 봐/);
   const codex = guideFor('세라', 'Codex', '', '', false, [], [], false, '방장', false, 'codex');
   assert.match(codex, /git·gh/);
 });

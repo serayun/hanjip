@@ -22,3 +22,12 @@ test('마크다운 모양: 굵게·코드·목록·제목·인용·선·코드 �
   assert.equal(md('<img src=x onerror=alert(1)> "q"'), '&lt;img src=x onerror=alert(1)&gt; &quot;q&quot;');
   assert.equal(md('줄1\n줄2\n\n줄4'), '줄1\n줄2\n\n줄4', '일반 줄바꿈은 그대로');
 });
+
+test('기울임과 표: 셈의 별표는 그대로, 표는 둘째 줄이 맞을 때만, 안은 이스케이프', () => {
+  assert.equal(md('*One house.* 그리고 *둘*!'), '<i>One house.</i> 그리고 <i>둘</i>!');
+  for (const t of ['2*3*4', '2 * 3 * 4', 'a*b', '5* 별점, 4* 별점', '**']) assert.equal(md(t), t);
+  assert.equal(md('**굵게** *기울임*'), '<b>굵게</b> <i>기울임</i>');
+  const h = md('앞\n| 길 | 집 |\n|---|:-:|\n| **지금** | <b>x</b> |\n| 하나 |\n뒤');
+  assert.match(h, /^앞<div class="mt"><table><thead><tr><th>길<\/th><th>집<\/th><\/tr><\/thead><tbody><tr><td><b>지금<\/b><\/td><td>&lt;b&gt;x&lt;\/b&gt;<\/td><\/tr><tr><td>하나<\/td><td><\/td><\/tr><\/tbody><\/table><\/div>뒤$/);
+  assert.equal(md('| 표 아님 |\n| 그냥 글 |'), '| 표 아님 |\n| 그냥 글 |');
+});

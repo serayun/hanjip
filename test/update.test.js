@@ -127,7 +127,7 @@ test('ZIP 업데이트 안전장치(교차 검토): 링크 대상은 안 따라�
   // 중간 실패: b.js 복사에서 오류 → package.json은 옛 버전 그대로라 다시 받을 수 있음
   fs.writeFileSync(path.join(pc, 'package.json'), '{"version":"0.2.0"}');
   const io = { ...fs, renameSync: (a, b) => { if (b.endsWith('b.js')) throw Object.assign(new Error('disk'), { code: 'EIO' }); return fs.renameSync(a, b); } };
-  await assert.rejects(() => createUpdater({ root: pc, keep: data, io, fetchFn, tmp: d, platform: 'linux' }).apply(), { code: 'UPDATE_APPLY' });
+  await assert.rejects(() => createUpdater({ root: pc, keep: data, io, fetchFn, tmp: d, platform: 'linux' }).apply(), e => e.code === 'UPDATE_PARTIAL' && (!e.name || /^update-/.test(e.name)));   // 중간에 멈추면 따로 알림(백업 폴더 이름, 1.16)
   assert.equal(JSON.parse(fs.readFileSync(path.join(pc, 'package.json'), 'utf8')).version, '0.2.0');
   const again = await createUpdater({ root: pc, keep: data, fetchFn, tmp: d, platform: 'linux' }).apply();
   assert.equal(again.ok, true);
@@ -332,7 +332,7 @@ test('ZIP 업데이트 백업(교차 검토): 중간 실패로 여러 번 다시
   const zip = path.join(d, 'up.zip'); execFileSync('zip', ['-qr', zip, 'hanjip-main'], { cwd: path.join(d, 'z') });
   const fetchFn = releaseFetch(() => fs.readFileSync(zip));
   const io = { ...fs, renameSync: (a, b) => { if (b.endsWith('b.js')) throw Object.assign(new Error('locked'), { code: 'EBUSY' }); return fs.renameSync(a, b); } };
-  for (let i = 0; i < 3; i++) await assert.rejects(() => createUpdater({ root: pc, keep: data, io, fetchFn, tmp: d, platform: 'linux' }).apply(), { code: 'UPDATE_APPLY' });
+  for (let i = 0; i < 3; i++) await assert.rejects(() => createUpdater({ root: pc, keep: data, io, fetchFn, tmp: d, platform: 'linux' }).apply(), { code: 'UPDATE_PARTIAL' });
   assert.equal(fs.readFileSync(path.join(pc, 'app.js'), 'utf8'), '// new', '앞 파일은 이미 덮임');
   const r = await createUpdater({ root: pc, keep: data, fetchFn, tmp: d, platform: 'linux' }).apply();
   assert.equal(r.ok, true);

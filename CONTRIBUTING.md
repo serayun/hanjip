@@ -8,7 +8,7 @@ Thanks for helping. Hanjip is free and open source (MIT), and it is meant to be 
 
 ## Before you start
 - Questions and ideas: [GitHub Discussions](https://github.com/serayun/hanjip/discussions) (the same posts appear at [serayun.com/hanjip/community](https://serayun.com/hanjip/community/)).
-- Bugs: open an issue with the **Bug report** form. In Hanjip, Forum tab → *Copy status info* gives you a safe summary (no keys, folder paths or chats).
+- Bugs: open an issue with the **Bug report** form. In Hanjip, Status tab → *Copy status info* gives you a safe summary (no keys, folder paths or chats).
 - Security problems: please don't open a public issue. Use GitHub's **Report a vulnerability** (Security tab) instead.
 
 ## Ground rules
@@ -40,7 +40,7 @@ Maintainers review for real risks first: leaked keys, data loss, costs beyond th
 
 **시작 전에**
 - 질문·아이디어: [GitHub Discussions](https://github.com/serayun/hanjip/discussions) (같은 글이 [serayun.com/hanjip/community](https://serayun.com/hanjip/community/)에도 보여요).
-- 버그: **버그 신고** 양식으로 이슈를 열어 주세요. 한집 포럼 탭 → *상태 정보 복사*를 붙이면 돼요(열쇠·폴더 경로·대화는 안 들어가요).
+- 버그: **버그 신고** 양식으로 이슈를 열어 주세요. 한집 상태 탭 → *상태 정보 복사*를 붙이면 돼요(열쇠·폴더 경로·대화는 안 들어가요).
 - 보안 문제: 공개 이슈 대신 GitHub **Report a vulnerability**(Security 탭)로 알려 주세요.
 
 **기본 규칙**
