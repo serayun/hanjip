@@ -1,0 +1,75 @@
+# Builds Hanjip-Setup.exe from this repository's public source, installs it on a clean Windows machine,
+# checks that the window really opens, and only then attaches it to the Release for the version in package.json.
+# Start it from Actions → installer → Run workflow, after the Release exists. It never replaces a file that is already there.
+name: installer
+on:
+  workflow_dispatch:
+permissions:
+  contents: read
+concurrency:
+  group: installer
+jobs:
+  build:
+    if: github.ref_name == github.event.repository.default_branch
+    runs-on: windows-latest
+    timeout-minutes: 40
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4
+        with:
+          node-version: 22
+      - name: Collect the parts (official Node.js checked by SHA-256, plus this repository)
+        run: node desktop/stage.cjs win-x64
+      - name: Build the installer
+        working-directory: desktop
+        run: npx --yes @tauri-apps/cli@2.13.0 build --bundles nsis
+      - name: Install it, open it, and check that Hanjip shows inside the window
+        shell: pwsh
+        run: |
+          $setup = Get-ChildItem desktop/src-tauri/target/release/bundle/nsis/*.exe | Select-Object -First 1
+          Start-Process $setup.FullName -ArgumentList '/S' -Wait
+          $app = Get-ChildItem $env:LOCALAPPDATA -Recurse -Filter Hanjip.exe -ErrorAction SilentlyContinue | Select-Object -First 1
+          if (-not $app) { throw 'Hanjip.exe not found after installing' }
+          Start-Process $app.FullName
+          $seen = $false
+          for ($i = 0; $i -lt 90 -and -not $seen; $i++) { Start-Sleep 1; try { $seen = ((Invoke-WebRequest http://127.0.0.1:8740/api/window-seen -UseBasicParsing -TimeoutSec 2).Content | ConvertFrom-Json).seen } catch { } }
+          "Hanjip seen inside the window: $seen ($i s)"
+          if (-not $seen) { throw 'Hanjip did not open inside the window' }
+          $v = (Get-Content (Join-Path $env:LOCALAPPDATA 'com.serayun.hanjip\hanjip\package.json') -Raw | ConvertFrom-Json).version
+          $want = (Get-Content package.json -Raw | ConvertFrom-Json).version
+          "Installed version: $v (expected $want)"
+          if ($v -ne $want) { throw 'wrong version inside the installer' }
+          Start-Sleep 4
+          Add-Type -AssemblyName System.Windows.Forms, System.Drawing
+          $b = [System.Windows.Forms.Screen]::PrimaryScreen.Bounds; $bmp = New-Object System.Drawing.Bitmap $b.Width, $b.Height
+          [System.Drawing.Graphics]::FromImage($bmp).CopyFromScreen($b.Location, [System.Drawing.Point]::Empty, $b.Size)
+          New-Item -ItemType Directory -Force out | Out-Null
+          $bmp.Save("$PWD\out\window.png"); Copy-Item $setup.FullName out\Hanjip-Setup.exe
+          (Get-FileHash out\Hanjip-Setup.exe -Algorithm SHA256).Hash.ToLower()
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
+        with:
+          name: hanjip-installer
+          path: out/
+          retention-days: 7
+          if-no-files-found: error
+  attach:
+    # A separate job, so the build steps never hold a token that can write.
+    needs: build
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+      actions: read
+    steps:
+      - name: Attach to the Release
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+        run: |
+          v="$(gh api "repos/$GH_REPO/contents/package.json?ref=$GITHUB_SHA" -H 'Accept: application/vnd.github.raw' | jq -r .version)"
+          gh release view "v$v" --json assets --jq '.assets[].name' > names.txt
+          if grep -qx 'Hanjip-Setup.exe' names.txt; then echo "Hanjip-Setup.exe is already on v$v"; exit 1; fi
+          gh run download "$GITHUB_RUN_ID" -n hanjip-installer -D out
+          sha256sum out/Hanjip-Setup.exe; stat -c '%s bytes' out/Hanjip-Setup.exe
+          gh release upload "v$v" out/Hanjip-Setup.exe
