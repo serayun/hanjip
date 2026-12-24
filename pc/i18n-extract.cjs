@@ -85,7 +85,7 @@ function extract(files) {
 if (require.main === module) {
   const list = extract(['ui/index.html', 'ui/m.html']);
   // 기억 화면 스크립트(ui/memory.js)와 플러그인 화면 스크립트(plugins/*/*-ui.js)
-  for (const lit of jsLiterals(fs.readFileSync(path.join(ROOT, 'ui', 'memory.js'), 'utf8'))) if (HANGUL.test(lit)) for (const sg of segments(lit)) list.push(renum(sg));
+  for (const f of ['memory.js', 'finish-ui.js']) for (const lit of jsLiterals(fs.readFileSync(path.join(ROOT, 'ui', f), 'utf8'))) if (HANGUL.test(lit)) for (const sg of segments(lit)) list.push(renum(sg));
   for (const d of fs.readdirSync(path.join(ROOT, 'plugins'))) for (const f of fs.readdirSync(path.join(ROOT, 'plugins', d)).filter(n => /-ui\.js$/.test(n)))
     for (const lit of jsLiterals(fs.readFileSync(path.join(ROOT, 'plugins', d, f), 'utf8'))) if (HANGUL.test(lit)) for (const sg of segments(lit)) list.push(renum(sg));
   const extra = JSON.parse(fs.readFileSync(path.join(ROOT, 'ui', 'lang', '_extra.json'), 'utf8'));
@@ -94,6 +94,8 @@ if (require.main === module) {
   const pickJson = (v) => { if (typeof v === 'string') { if (HANGUL.test(v)) data.push(v); } else if (v && typeof v === 'object') for (const k of Object.keys(v)) if (['name', 'description', 'desc', 'title', 'uses', 'short'].includes(k) || typeof v[k] === 'object') pickJson(v[k]); };
   for (const f of ['skills/index.json', ...fs.readdirSync(path.join(ROOT, 'plugins')).map(d => `plugins/${d}/plugin.json`)]) { try { pickJson(JSON.parse(fs.readFileSync(path.join(ROOT, f), 'utf8'))); } catch { /* 없음 */ } }
   for (const f of ['core/skills.js', 'core/prefs.js']) for (const lit of jsLiterals(fs.readFileSync(path.join(ROOT, f), 'utf8'))) if (HANGUL.test(lit) && !/[{}<>]|\$\{/.test(lit) && lit.length < 200) data.push(lit);
+  // 자동화 기본 세트의 이름·부탁 글(고르면 그 언어로 칸이 채워진다)
+  for (const t of require('../core/automations').TEMPLATES) extra.push(t.name, t.prompt);
   for (const d of data) for (const s of segments(d)) extra.push(renum(s));
   const all = [...new Set([...list, ...extra])].sort();
   fs.writeFileSync(path.join(ROOT, 'ui', 'lang', '_source.json'), JSON.stringify(all, null, 1) + '\n');

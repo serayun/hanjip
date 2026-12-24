@@ -154,13 +154,17 @@ fn main() {
             let home = Arc::new(AtomicU16::new(0));
             let (h1, h2, h3) = (home.clone(), home.clone(), home.clone());
             let win = WebviewWindowBuilder::new(app, "main", WebviewUrl::App("index.html".into()))
-                .title("한집")
+                .title("Hanjip")
                 .inner_size(1320.0, 860.0)
                 .min_inner_size(420.0, 520.0)
                 .center()
                 .on_navigation(move |u| {
-                    if is_home(u, &h1) || is_shell(u) {
+                    if is_home(u, &h1) {
                         true
+                    } else if is_shell(u) {
+                        // 한집이 열린 뒤에는 껍데기(여는 중) 화면으로 돌아가지 않는다 — 뒤로 가기(백스페이스·마우스 뒤 단추)로
+                        // 여는 중 화면에 갇히던 문제(윤 12-21 새 계정 시험: 멤버 추가 뒤 백스페이스 → "한집을 여는 중이에요"에서 멈춤)
+                        h1.load(Ordering::SeqCst) == 0
                     } else {
                         open_outside(u);
                         false

@@ -14,8 +14,8 @@
 //   · 질문은 방장이 쓴 그대로 간다(진행자의 요약·의견이 끼지 않음). 멤버는 질문의 전제도 의심할 수 있다. 빈 답은 답으로 세지 않는다.
 const fail = code => Object.assign(new Error(code), { code });
 const { secretKind } = require('../shared/secret-guard');
+const { quiet } = require('./reply-kind');
 // 인용하는 식구 글 안의 @이름은 부름이 아님 — 보이는 글에서도 ＠로 바꿔 둠
-const quiet = t => String(t || '').replace(/@(?=[\p{L}\p{N}_])/gu, '＠');
 const STEP = { propose: 1, critique: 2, synth: 3 };
 const SEATS = Object.freeze(['답 1', '답 2', '답 3']);
 // 혼자 카운슬의 초점(등장인물이 아니라 살펴볼 곳) — 같은 모델이라도 같은 답 셋이 되지 않게
@@ -44,6 +44,8 @@ function createCouncil({ say, notice, memory = null, names = () => [], kindOf = 
     const set = [...new Set(cos)];
     return `독립 검토 · 따로 받은 첫 답 ${n}개(부른 ${m}명) · 회사 ${set.length}곳(${set.join('·')})` + (set.length === 1 ? ' — 같은 회사 모델이라 완전히 독립은 아님' : '');
   }
+  // 답을 다음 단계에 넘길 때 한 답에 줄 글자 수. 예전엔 셋이면 900자 남짓이라 정리하는 쪽이 앞부분만 봤다(12-23 영상 찍다 발견)
+  const share = n => Math.min(6000, Math.floor(27000 / Math.max(1, n)));
   const quoteAll = (map, each) => [...map].map(([who, text]) => `[${who}]\n${cut(quiet(text), each)}`).join('\n\n');
 
   function post(c, step, body) {
@@ -57,11 +59,11 @@ function createCouncil({ say, notice, memory = null, names = () => [], kindOf = 
       c.step = step; c.msgId = null; c.ids = new Map(); c.waiting = new Set(); c.got = new Map();
       seats.forEach((seat, i) => {
         const focus = step === 'synth' ? '' : `\n이번 답(${seat})의 초점: ${FOCUS[i]} — 역할 연기 말고, 이 초점에서 결론을 바꿀 만한 것만.`;
-        const m = say(c.roomId, `@${c.chair} ${head}${body}${focus}`, { call: [c.chair], fresh: true, paced: true, readOnly: c.readOnly });
+        const m = say(c.roomId, `@${c.chair} ${head}${body}${focus}`, { call: [c.chair], fresh: true, paced: true, long: true, readOnly: c.readOnly });
         c.ids.set(m.id, seat); c.waiting.add(seat);
       });
     } else {
-      const m = say(c.roomId, `${who.map(n => '@' + n).join(' ')} ${head}${body}`, { call: who, paced: true, readOnly: c.readOnly });
+      const m = say(c.roomId, `${who.map(n => '@' + n).join(' ')} ${head}${body}`, { call: who, paced: true, long: true, readOnly: c.readOnly });
       c.step = step; c.msgId = m.id; c.waiting = new Set(step === 'synth' ? [c.chair] : c.members); c.got = new Map();
     }
     clearTimer(c.timer);
@@ -89,12 +91,14 @@ function createCouncil({ say, notice, memory = null, names = () => [], kindOf = 
     try {
       post(c, 'propose', ` · 각자 제안\n질문: ${question}\n${must(c)}\n` +
         `규칙: ${alone ? '이 글만 보고' : '다른 식구 답은 보지도 기다리지도 말고'} 네 판단만 짧게 써. ①결론 한 줄 ②이유 2~3개 — 확인한 것과 '미확인'을 나눠서 ③네 결론에 대한 가장 강한 반론 ④무엇이 확인되면 결론을 바꿀지 ⑤되돌릴 수 있는 첫 걸음 하나 ⑥"확신: 높음/보통/낮음". ` +
-        `질문의 전제가 틀렸다고 보면 그것부터 말해. 모르는 건 모른다고.${c.constraints ? " '꼭 지켜야 할 것'을 못 지키는 안은 탈락, 지키는지 모르면 '보류'라고 적어." : ''}`);
+        `질문의 전제가 틀렸다고 보면 그것부터 말해. 모르는 건 모른다고.${c.constraints ? " '꼭 지켜야 할 것'을 못 지키는 안은 탈락, 지키는지 모르면 '보류'라고 적어." : ''}${lang(c)}`);
     } catch (e) { active.delete(roomId); throw e; }
     log(`카운슬 시작: ${ms.join('·')} (진행 ${ch}, 부름 ${calls(ms.length)}번)`);
     return { ok: true, members: ms, chair: ch, calls: calls(ms.length), readOnly: c.readOnly, ...(alone ? { solo: true } : {}) };
   }
 
+  // 질문이 한국어가 아니면 표시 말까지 질문의 언어로(영어로 물었는데 답에 '보류'·'확신: 보통'이 섞였다, 12-23)
+  const lang = c => /[가-힣]/.test(c.question) ? '' : `\n답은 처음부터 끝까지 질문과 같은 언어로만 써 — 위에 적힌 한국어 표시 말(결론·확신·보류·탈락·유지·수정·철회)과 「」 안 표시, 마지막 결과 줄도 그 언어로 옮겨서. (Write everything, labels included, in the language of the question. No Korean words.)`;
   const must = c => c.constraints ? `꼭 지켜야 할 것: ${cut(c.constraints, 1000)}\n` : '';
 
   // 혼자 카운슬은 답 번호 순서로(도착 순서가 아니라)
@@ -106,17 +110,17 @@ function createCouncil({ say, notice, memory = null, names = () => [], kindOf = 
     if (c.step === 'propose') {
       for (const [k, v] of ordered(c)) c.proposals.set(k, v);
       if (c.proposals.size === 0) return finish(c, null, '아무도 제안을 못 냈어요');
-      const each = Math.floor(5200 / c.proposals.size);
+      const each = share(c.proposals.size);
       return post(c, 'critique', ` · 서로 비판\n질문: ${cut(c.question, 600)}\n${must(c)}\n제안들:\n${quoteAll(c.proposals, each)}\n\n` +
         (c.solo ? `규칙: 위 답들은 같은 모델이 서로 보지 않고 따로 쓴 거야. 각 답의 약점·빠진 점·틀린 사실을 짚어(답 번호 붙여서). 어느 답이 가장 버틸 만한지와 이유, 셋이 똑같이 놓친 게 있는지도. 맞다고`
-          : `규칙: 다른 식구 제안의 약점·빠진 점·틀린 사실을 짚어(이름 붙여서). 네 제안도 고칠 게 있으면 고쳐 — 그대로면 "유지", 바꾸면 "수정", 뒤집으면 "철회"라고 적어. 맞다고`) + ` 동의만 하지 말고, 확인할 수 있는 건 어떻게 확인할지.${c.constraints ? " '꼭 지켜야 할 것'을 못 지키는 제안은 탈락, 모르면 보류라고 짚어." : ''}`);
+          : `규칙: 다른 식구 제안의 약점·빠진 점·틀린 사실을 짚어(이름 붙여서). 네 제안도 고칠 게 있으면 고쳐 — 그대로면 "유지", 바꾸면 "수정", 뒤집으면 "철회"라고 적어. 맞다고`) + ` 동의만 하지 말고, 확인할 수 있는 건 어떻게 확인할지.${c.constraints ? " '꼭 지켜야 할 것'을 못 지키는 제안은 탈락, 모르면 보류라고 짚어." : ''}${lang(c)}`);
     }
     if (c.step === 'critique') {
       for (const [k, v] of ordered(c)) c.critiques.set(k, v);
-      const each = Math.floor(2800 / Math.max(1, c.proposals.size));
+      const each = share(c.proposals.size + c.critiques.size);
       return post(c, 'synth', ` · 정리 (진행: ${c.chair})\n질문: ${cut(c.question, 500)}\n${must(c)}\n제안:\n${quoteAll(c.proposals, each)}\n\n비판:\n${quoteAll(c.critiques, each)}\n\n` +
         `규칙: 첫 줄에 이 표시를 그대로 적어 — 「${label(c)}」. 그 아래 순서대로: ①결론(한두 줄)${c.constraints ? " ②탈락·보류된 안('꼭 지켜야 할 것' 기준 — 다른 장점으로 덮지 마)" : ' ②근거(확인한 것과 미확인을 나눠서)'} ③가장 강한 반론 ④결론을 뒤집을 조건 ⑤다음에 확인할 것 하나 ⑥남은 이견 — 누가 무엇에 반대했는지 지우지 말고 ⑦방장이 정할 것. ` +
-        `의견이 같다고 맞는 건 아니야. 네 첫 제안을 편들지 말고, 제안·비판에 없는 근거를 보태지 마.${c.missing.length ? `\n(답 없음: ${c.missing.join(', ')})` : ''}`);
+        `의견이 같다고 맞는 건 아니야. 네 첫 제안을 편들지 말고, 제안·비판에 없는 근거를 보태지 마.${c.missing.length ? `\n(답 없음: ${c.missing.join(', ')})` : ''}${lang(c)}`);
     }
     if (c.step === 'synth') return finish(c, c.got.get(c.solo ? '정리' : c.chair) || null, c.got.size ? '' : '진행자 정리가 안 왔어요');
   }

@@ -77,11 +77,16 @@ test('연결 → 일 → 진행기록·커밋(그 일 파일만) → 확인하�
   assert.equal(await pj.commitJob(folder, { member: '디아', jobId: 9, title: 't', files: [] }), null);
 });
 
-test('연결 실패: 없는 저장소면 REPO_CLONE, 반쯤 만든 폴더는 정리', async t => {
+test('연결 실패: 없는 저장소면 REPO_NOT_FOUND, 반쯤 만든 폴더는 정리', async t => {
   const { d, folder } = remote(t);
   const pj = createProjects({ stateFile: path.join(d, 's.json'), remoteFor: () => path.join(d, 'nope.git') });
-  await assert.rejects(pj.link(folder, 'a/b'), e => e.code === 'REPO_CLONE');
+  await assert.rejects(pj.link(folder, 'a/b'), e => e.code === 'REPO_NOT_FOUND');
   assert.equal(fs.existsSync(folder), false);
+  // 로그인·인터넷·모름을 갈라 말한다(#67)
+  for (const [msg, code] of [["fatal: could not read Username for 'https://github.com': terminal prompts disabled", 'REPO_LOGIN'], ['fatal: unable to access: Could not resolve host: github.com', 'REPO_NET'], ['fatal: 처음 보는 오류', 'REPO_CLONE']]) {
+    const p2 = createProjects({ stateFile: path.join(d, 's2.json'), run: (g, a, o, cb) => { cb(Object.assign(new Error('Command failed: git clone\n' + msg)), ''); } });
+    await assert.rejects(p2.link(folder, 'a/b'), e => e.code === code, msg);
+  }
 });
 
 test('진행 단계: 끝난 수 ÷ 전체 = 퍼센트, 이상한 파일은 무시', t => {
@@ -583,4 +588,13 @@ test('autoPush P1: PLAN.md는 진행 표시만 — 전체 교체·줄 추가·�
   fs.writeFileSync(path.join(folder, 'PLAN.md'), '- [x] @디아 a\r\n- [!] @세라 b\r\n');
   await pj.autoPush(folder, { sha: head(), scan: () => false });
   assert.equal(git(bare, 'cat-file', 'blob', 'main:PLAN.md'), '- [x] @디아 a\n- [!] @세라 b');
+});
+
+test('한국어가 아닌 화면이면 기록 파일·커밋 글이 영어 이름으로, 이미 있던 기록은 이름 그대로 이어 쓴다(12-23)', async t => {
+  const d = fs.mkdtempSync(path.join(os.tmpdir(), 'pl-')); t.after(() => fs.rmSync(d, { recursive: true, force: true }));
+  const pr = createProjects({ stateFile: path.join(d, 's.json'), lang: () => 'en' });
+  const a = path.join(d, 'a'), b = path.join(d, 'b'); fs.mkdirSync(a); fs.mkdirSync(b); fs.writeFileSync(path.join(b, '진행기록.md'), '# 진행기록\n');
+  for (const f of [a, b]) pr.appendLog(f, { member: 'Claude', jobId: 3, title: 't', request: '[자동 진행 · PLAN.md에서 온 할 일 — 방장의 새 지시 아님]\n@Claude 🤖 자동 진행 · PLAN.md 할 일: Make a page', status: 'done', files: ['index.html'] });
+  assert.deepEqual(fs.readdirSync(a), ['HANJIP_LOG.md']); assert.doesNotMatch(fs.readFileSync(path.join(a, 'HANJIP_LOG.md'), 'utf8'), /[가-힣]/);
+  assert.deepEqual(fs.readdirSync(b), ['진행기록.md']); assert.match(await pr.context(a, false), /HANJIP_LOG\.md[\s\S]*Make a page/);
 });

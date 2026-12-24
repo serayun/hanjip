@@ -2,7 +2,7 @@
 // 대화 글 꾸미기("마크다운이 안 돼, 링크가 엉뚱하게 걸려"): 안전한 작은 마크다운.
 // - 먼저 전부 이스케이프하고, 그 위에 허용한 모양만 태그로 바꾼다(HTML 직접 넣기 불가).
 // - 링크는 http(s)만. 주소 글자는 URL에 쓰는 ASCII만 → "주소입니다" 같은 한글·괄호·별표가 따라붙지 않음.
-// - 지원: ```코드 블록```(복사 버튼) · `코드` · **굵게** · [글](주소) · 맨주소 · # 제목 · > 인용 · - 목록 · 1. 목록 · --- 선
+// - 지원: ```코드 블록```(복사 버튼) · `코드` · **굵게** · *기울임* · | 표 | · [글](주소) · 맨주소 · # 제목 · > 인용 · - 목록 · 1. 목록 · --- 선
 // 이 파일은 PC·폰 화면에 그대로 끼워 넣고(브라우저), 시험은 Node에서.
 (function (root) {
   const esc = s => String(s ?? '').replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
@@ -31,6 +31,8 @@
     h = h.replace(URL_RE, m => { const [u, tail] = trimUrl(m); return (u.length > 10 ? keep(a(u, u)) : u) + tail; });
     // **굵게**
     h = h.replace(/\*\*([^*\n][^\n]*?)\*\*/g, '<b>$1</b>');
+    // *기울임* — 별표 바로 안쪽이 빈칸이 아니고 바깥이 글자·숫자가 아닐 때만(2*3*4 같은 셈은 그대로)
+    h = h.replace(/(^|[^*\p{L}\p{N}])\*([^*\s](?:[^*\n]*[^*\s])?)\*(?![*\p{L}\p{N}])/gu, '$1<i>$2</i>');
     return h;
   }
 
@@ -44,8 +46,17 @@
     let list = null;
     const B = h => out.push({ b: true, h }), T = h => out.push({ b: false, h });
     const flush = () => { if (list) { B(`<${list.t} class="md">${list.items.map(i => `<li>${i}</li>`).join('')}</${list.t}>`); list = null; } };
-    for (const line of src.split('\n')) {
-      let m;
+    const lines = src.split('\n');
+    const cells = l => l.trim().replace(/^\||\|$/g, '').split('|').map(c => c.trim());
+    for (let i = 0; i < lines.length; i++) {
+      const line = lines[i]; let m;
+      // | 표 | — 둘째 줄이 |---|---| 이고 칸 수가 맞을 때만
+      if (/^\s*\|.*\|\s*$/.test(line) && /^\s*\|(?:\s*:?-{1,}:?\s*\|)+\s*$/.test(lines[i + 1] || '') && cells(line).length === cells(lines[i + 1]).length) {
+        flush(); const n = cells(line).length, body = []; let j = i + 2;
+        for (; j < lines.length && /^\s*\|.*\|\s*$/.test(lines[j]); j++) body.push(cells(lines[j]));
+        const tr = (c, t) => `<tr>${Array.from({ length: n }, (_, k) => `<${t}>${inline(c[k] || '', keep)}</${t}>`).join('')}</tr>`;
+        B(`<div class="mt"><table><thead>${tr(cells(line), 'th')}</thead><tbody>${body.map(c => tr(c, 'td')).join('')}</tbody></table></div>`); i = j - 1; continue;
+      }
       if ((m = line.match(/^\s*(?:[-*•]|(\d+)[.)])\s+(.*)$/)) && !/^\s*[-*]{3,}\s*$/.test(line)) {
         const t = m[1] ? 'ol' : 'ul';
         if (!list || list.t !== t) { flush(); list = { t, items: [] }; }

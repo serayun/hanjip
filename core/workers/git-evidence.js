@@ -28,6 +28,18 @@ const CONFIG = ['-c', 'user.name=hanjip', '-c', 'user.email=hanjip@localhost', '
 const blobSha = bytes => crypto.createHash('sha1').update(`blob ${bytes.length}\0`).update(bytes).digest('hex');
 // .hanjip = 한집이 프로젝트 폴더에 남기는 보고서 모음(식구가 쓴 게 아님)
 const skipped = (rel, name) => name === '.git' || name.startsWith('.mediated-') || rel === 'report.md' || rel === '.hanjip';
+// 다시 만들 수 있는 폴더는 저장점에서 뺀다(카운슬 2회차: node_modules·유니티 Library 하나로 5,000개를 넘어 저장점이 통째로 안 생겼음 →
+// 되돌리기·작업실 합치기가 다 막힘). 어디서나 빼는 이름 + 그 엔진 표시가 뿌리에 있을 때만 뿌리에서 빼는 이름. 따라가지 않고(링크여도) 건너뛴다.
+// 뺀 폴더 안에서 바뀐 것은 되돌릴 수 없다 — before()가 목록(regen)을 돌려줘서 결과에 한 줄로 알린다.
+const REGEN_ANY = new Set(['node_modules', '.venv', '__pycache__', '.next', '.nuxt', '.turbo', '.parcel-cache', '.gradle', '.dart_tool']);
+function regenRoot(folder, io) {
+  let names = []; try { names = io.readdirSync(folder); } catch { return new Set(); }
+  const has = n => names.includes(n), out = new Set();
+  if (has('Assets') && has('ProjectSettings')) for (const d of ['Library', 'Temp', 'Logs', 'obj']) out.add(d);   // 유니티
+  if (has('project.godot')) out.add('.godot');                                                                  // 고도
+  if (names.some(n => /\.uproject$/i.test(n))) for (const d of ['Intermediate', 'Saved', 'DerivedDataCache', 'Binaries']) out.add(d); // 언리얼
+  return out;
+}
 
 function cleanEnv(base, indexFile) {
   const env = {};
@@ -48,13 +60,15 @@ function createGitEvidence({ git = 'git', run = execFileSync, io = fs, env = pro
     shell: false, env: cleanEnv(env, indexFile) })).trim();
 
   // Plain files only, listed by us. Links, devices, odd names or too much data → no evidence at all.
-  let lastBig = [], allBig = [], bigCut = false;
+  let lastBig = [], allBig = [], bigCut = false, lastRegen = [];
   function list(folder) {
-    const out = []; let total = 0; lastBig = []; allBig = []; bigCut = false;
+    const out = []; let total = 0; lastBig = []; allBig = []; bigCut = false; lastRegen = [];
+    const root = regenRoot(folder, io);
     const walk = rel => {
       for (const entry of io.readdirSync(rel ? path.join(folder, rel) : folder, { withFileTypes: true })) {
         const r = rel ? rel + '/' + entry.name : entry.name;
         if (skipped(r, entry.name)) continue;
+        if ((entry.isDirectory() || entry.isSymbolicLink()) && (REGEN_ANY.has(entry.name) || (!rel && root.has(entry.name)))) { if (lastRegen.length < 50) lastRegen.push(r); continue; }
         if (/[\n\r\t\\\0]/.test(entry.name) || entry.isSymbolicLink()) throw new Error('odd entry');
         if (entry.isDirectory()) { walk(r); continue; }
         if (!entry.isFile()) throw new Error('odd entry');
@@ -220,7 +234,7 @@ function createGitEvidence({ git = 'git', run = execFileSync, io = fs, env = pro
         let parent = ''; try { if (io.existsSync(dirOf(folder))) parent = exec(folder, ['rev-parse', '--verify', '-q', 'HEAD^{commit}']); } catch { parent = ''; }
         const sha = commit(folder, 'hanjip: before job'); if (!sha) return undefined;
         const outside = /^[0-9a-f]{40}$/.test(parent) && parent !== sha ? (changed(folder, parent, sha) || []) : [];
-        return { sha, outside, big: lastBig.slice() };
+        return { sha, outside, big: lastBig.slice(), regen: lastRegen.slice() };
       } catch { return undefined; }
     },
     after: (folder, start, reported = []) => {

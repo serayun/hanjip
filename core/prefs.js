@@ -10,7 +10,7 @@ const path = require('node:path');
 const fail = code => Object.assign(new Error(code), { code });
 const NAME = /^[\p{L}\p{N}_-]{1,20}$/u;
 const COLOR = /^#[0-9a-fA-F]{6}$/;
-const DEFAULTS = Object.freeze({ theme: 'system', fontSize: 15, notify: true, sound: false, colors: {}, browser: 'default', windowBrowser: 'default', openOnBoot: true, xAutoDraft: false, updateChannel: 'stable', heartbeatMin: 5 });
+const DEFAULTS = Object.freeze({ theme: 'system', fontSize: 15, notify: true, sound: false, colors: {}, browser: 'default', openOnBoot: true, xAutoDraft: false, updateChannel: 'stable', heartbeatMin: 5 });
 // 대화 속 링크를 열 브라우저: 정해진 이름만 — 실행 파일 경로는 한집이 정해진 설치 위치에서만 찾음
 const BROWSERS = ['default', 'whale', 'chrome', 'edge'];
 // 언제나 묻는 것(방장 규칙: 돈·공개·되돌릴 수 없는 삭제는 방장만)
@@ -42,7 +42,7 @@ function createPrefs({ local, io = fs } = {}) {
       lang: LANGS.includes(p.lang) ? p.lang : '',
       notify: p.notify !== false, sound: p.sound === true, browser: BROWSERS.includes(p.browser) ? p.browser : 'default', xAutoDraft: p.xAutoDraft === true,
       // 한집 창을 띄울 브라우저(default = 엣지 앱 창, 없으면 기본 브라우저)와 윈도를 켤 때 창도 열지
-      windowBrowser: BROWSERS.includes(p.windowBrowser) ? p.windowBrowser : 'default', openOnBoot: p.openOnBoot !== false,
+      openOnBoot: p.openOnBoot !== false,
       // 업데이트 길(1.6, VS Code의 Stable/Insiders에서 배움): stable = 정식판만, beta = 시험판이 있으면 먼저
       updateChannel: p.updateChannel === 'beta' ? 'beta' : 'stable',
       // 신호 끊김(1.7, 범고래 하트비트): 일하는 멤버의 '지금 하는 일' 줄이 이 분 동안 안 바뀌면 문제 목록에. 0 = 끔
@@ -59,7 +59,6 @@ function createPrefs({ local, io = fs } = {}) {
     if (patch.sound !== undefined) next.sound = !!patch.sound;
     if (patch.xAutoDraft !== undefined) next.xAutoDraft = !!patch.xAutoDraft;
     if (patch.packs !== undefined) { if (!patch.packs || typeof patch.packs !== 'object') throw fail('PREF_PACKS'); for (const [k, v] of Object.entries(patch.packs)) { if (!/^[a-z][a-z0-9-]{1,30}$/.test(k) || typeof v !== 'boolean') throw fail('PREF_PACKS'); } next.packs = { ...(cur.packs || {}), ...patch.packs }; }
-    if (patch.windowBrowser !== undefined) { if (!BROWSERS.includes(patch.windowBrowser)) throw fail('PREF_BROWSER'); next.windowBrowser = patch.windowBrowser; }
     if (patch.openOnBoot !== undefined) next.openOnBoot = !!patch.openOnBoot;
     if (patch.heartbeatMin !== undefined) { const n = Number(patch.heartbeatMin); if (!Number.isInteger(n) || n < 0 || n > 60) throw fail('PREF_HEARTBEAT'); next.heartbeatMin = n; }
     if (patch.updateChannel !== undefined) { if (!['stable', 'beta'].includes(patch.updateChannel)) throw fail('PREF_CHANNEL'); next.updateChannel = patch.updateChannel; }

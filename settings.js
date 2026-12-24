@@ -39,7 +39,7 @@ function validateConfig(c, { providers = null, exists = null } = {}) {
   if (typeof c.workRoot !== 'string' || !path.isAbsolute(c.workRoot)) throw fail('CONFIG_WORKROOT');
   // 식구 0명도 됨(새로 설치한 PC: 첫 화면에서 첫 식구를 고름)
   if (!c.workers || typeof c.workers !== 'object' || Array.isArray(c.workers)) throw fail('CONFIG_WORKERS');
-  for (const [k, lo, hi] of [['port', 0, 65535], ['dailyJobs', 1, 500], ['jobMinutes', 1, 240], ['maxParallel', 1, 5], ['autopilotPerDay', 0, 1000]]) {
+  for (const [k, lo, hi] of [['port', 0, 65535], ['dailyJobs', 0, 100000], ['jobMinutes', 0, 1440], ['maxParallel', 0, 50], ['autopilotPerDay', 0, 100000]]) {
     if (c[k] !== undefined && !int(c[k], lo, hi)) throw fail('CONFIG_' + k.toUpperCase());
   }
   if (c.seratalk !== undefined) {
@@ -117,7 +117,7 @@ function createSettings({ local, root, io = fs, platform = process.platform, env
     const cfg = read();
     const ks = keys(cfg);
     return {
-      owner: cfg.owner, ownerAliases: Array.isArray(cfg.ownerAliases) ? cfg.ownerAliases : [], port: cfg.port || 8740, dailyJobs: cfg.dailyJobs || 20, autopilotPerDay: cfg.autopilotPerDay || 0, jobMinutes: cfg.jobMinutes || 15, maxParallel: cfg.maxParallel || 3, workRoot: cfg.workRoot,
+      owner: cfg.owner, ownerAliases: Array.isArray(cfg.ownerAliases) ? cfg.ownerAliases : [], port: cfg.port || 8740, dailyJobs: Number(cfg.dailyJobs) || 0, autopilotPerDay: cfg.autopilotPerDay || 0, jobMinutes: Number(cfg.jobMinutes) || 0, maxParallel: Number(cfg.maxParallel) || 0, workRoot: cfg.workRoot,
       seratalk: { url: cfg.seratalk?.url || 'http://127.0.0.1:8730', local: cfg.seratalk?.local || '' },
       workers: Object.fromEntries(Object.entries(cfg.workers).map(([n, w0]) => [n, agyPolicy(w0)]).map(([n, w]) => [n, CLI_KINDS.includes(w.kind)
         ? { kind: w.kind, exe: w.exe || '', tone: w.tone || '', keepChat: Number.isInteger(w.keepChat) ? w.keepChat : 5, appOnly: w.appOnly === true, ...(Number.isInteger(w.appFirst) && w.appFirst > 0 ? { appFirst: w.appFirst } : {}), ...(w.cliFirst === true ? { cliFirst: true } : {}), ...(LEVELS.includes(w.level) ? { level: w.level } : {}), ...(Array.isArray(w.folders) && w.folders.length ? { folders: w.folders } : {}),

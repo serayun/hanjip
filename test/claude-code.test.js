@@ -14,7 +14,7 @@ function setup(t, text) {
   return { folder, run };
 }
 
-test('진짜 디아 runs in the job folder, file tools only, never skips permissions; evidence from host Git', async t => {
+test('진짜 디아 runs in the job folder, all tools, never skips permissions; evidence from host Git', async t => {
   const s = setup(t, 'hello.txt에 안녕 윤아 써 줘');
   const out = await s.run({ messageId: 7, folder: s.folder, signal: new AbortController().signal });
   assert.equal(out.summary, 'hello.txt 만들었어');
@@ -26,7 +26,7 @@ test('진짜 디아 runs in the job folder, file tools only, never skips permiss
   const args = JSON.parse(fs.readFileSync(path.join(s.folder, 'args.json'), 'utf8'));
   assert.deepEqual(args.slice(0, 6), ['-p', '--output-format', 'stream-json', '--verbose', '--permission-mode', 'acceptEdits']);
   assert.equal(args[args.indexOf('--allowedTools') + 1], ALLOWED.join(','));
-  assert.equal(args[args.indexOf('--disallowedTools') + 1], DENIED.join(','));
+  assert.equal(DENIED.length, 0); assert.ok(!args.includes('--disallowedTools'), '"다 풀어"');
   assert.ok(!args.some(a => /dangerously|skip-permissions|bypass/i.test(a)));
   assert.ok(!args.includes('hello.txt에 안녕 윤아 써 줘'), 'prompt goes through stdin, not argv');
   assert.match(fs.readFileSync(path.join(s.folder, 'CLAUDE.md'), 'utf8'), /너는 디아\(Claude\)/);
@@ -113,4 +113,17 @@ test('Claude 한도 신호: rate_limit_event → 종류·상태·퍼센트·초�
     { type: 'seven_day', status: 'rejected', pct: null, resetsAt: 1764400000 }, '밀리초도 초로');
   assert.deepEqual(q({ type: 'rate_limit_event', rate_limit_info: { status: '<b>', rateLimitType: 'x y', utilization: 'z' } }), { type: '', status: '', pct: null, resetsAt: null });
   assert.equal(q({ type: 'assistant' }), null); assert.equal(q(null), null);
+});
+
+test('인터넷이 끊기면(12-24): 다시 거는 중을 세 번째부터 보이고, 끝나면 영어 원문 대신 할 일을 말함', async t => {
+  const { KINDS } = require('../core/workers/cli-agent'), { createLive } = require('../core/live');
+  const f = KINDS['claude-code'].live, r = (attempt, error_status = null) => f({ type: 'system', subtype: 'api_retry', attempt, max_retries: 10, error_status });
+  assert.equal(r(1), null); assert.equal(r(2), null, '한두 번은 흔한 일');
+  assert.deepEqual(r(3), { k: 'net', d: '3/10' }); assert.deepEqual(r(4, 529), { k: 'busy', d: '4/10' });
+  const live = createLive(); live.set(1, { k: 'start' }); live.set(1, r(3)); live.set(1, r(4));
+  assert.deepEqual(live.get(1).steps.map(s => s.k + s.d), ['start', 'net4/10'], '횟수는 한 줄에서 숫자만 바뀜');
+  const s = setup(t, '인터넷 끊김');
+  const out = await s.run({ messageId: 7, folder: s.folder, signal: new AbortController().signal });
+  assert.match(out.summary, /인터넷이 안 돼서 AI 회사에 닿지 못했어요/); assert.doesNotMatch(out.summary, /API Error|ECONN|오류로 끝났어요/);
+  assert.equal(out.evidence.review, true);
 });

@@ -16,7 +16,14 @@
   var lang = pick();
   window.HJ_LANG = lang; window.HJ_LANGS = LANGS; window.HJ_LANG_NAMES = NAMES;
   window.hjSetLang = function (l) { if (LANGS.indexOf(l) < 0) return; try { localStorage.setItem('hanjip.lang', l); } catch (e) { /* 이번만 */ } location.reload(); };
-  window.hjT = function (s) { return s; };
+  window.hjT = function (s) { return s; }; window.hjHost = window.hjT;
+  // 끝까지 만들기·자동 진행·카운슬이 방장 이름으로 보내는 긴 부탁 글: 첫 줄만 보이고 나머지는 접는다(PC·폰 화면이 같이 씀)
+  const AUTOSAY = { finish: 1, autopilot: 1 };   // 한집이 내 이름으로 보낸 긴 부탁 글: 첫 줄만 보이고 나머지는 접는다
+  const COSAY = /^((?:@\S+ )+)🏛 카운슬 (\d\/3)(?: · (.*))?$/, longSay = m => !!AUTOSAY[m?.auto?.id] || COSAY.test(String(m?.text || '').split('\n')[0]);
+  const finLine = t => { const l = String(t).split('\n')[0], T = window.hjT || (x => x), c = COSAY.exec(l), a = /^(@\S+) 🤖 자동 진행 · (PLAN\.md 할 일|검토|검토에서 돌아왔어)(\(\d+\/\d+\))?: (.*)$/.exec(l); if (a) return `${a[1]} 🤖 ${T('자동 진행')} · ${T(a[2])}${a[3] || ''}${a[2] === 'PLAN.md 할 일' ? ': ' + a[4] : ''}`;
+    if (c) { const q = /^질문: (.+)$/m.exec(String(t)); return `${c[1]}🏛 ${T('카운슬')} ${c[2]}${c[3] ? ' · ' + T(c[3]) : ''}${q ? '\n' + q[1].slice(0, 300) : ''}`; }
+    const k = /^(@\S+) (만들기|더 고치기|확인할 것 정하기|고치기)( \d\/\d)? · (.*)$/.exec(l); return k ? `${k[1]} ${(window.hjT || (x => x))(k[2])}${k[3] || ''} · ${k[2] === '고치기' ? (window.hjT || (x => x))(k[4]) : k[4]}` : l; };
+  window.hjAsk = { long: longSay, line: finLine };
   if (lang === 'ko') return;
   document.documentElement.lang = lang === 'zh' ? 'zh-CN' : lang;
 
@@ -29,7 +36,7 @@
       var parts = k.split(/\{\d+\}/), idx = (k.match(/\{\d+\}/g) || []).map(function (x) { return +x.slice(1, -1); });
       pats.push({ re: new RegExp('^' + parts.map(esc).join('(.+?)') + '$'), idx: idx, out: d[k], lit: parts.join('').length, key: k });
     }
-    pats.sort(function (a, b) { return b.lit - a.lit; });
+    pats.sort(function (a, b) { return b.lit - a.lit || b.idx.length - a.idx.length; });   // 같은 말이면 자리가 많은 쪽 먼저("파일 {0}개{1}"가 "파일 {0}개"보다)
   }
   function tr(s) {
     var k = norm(s); if (!k || !HANGUL.test(k)) return null;
@@ -37,21 +44,35 @@
     for (var i = 0; i < pats.length; i++) {
       var m = pats[i].re.exec(k); if (!m) continue;
       var p = pats[i];
-      return p.out.replace(/\{(\d+)\}/g, function (_, n) { var j = p.idx.indexOf(+n), v = j >= 0 ? m[j + 1] : ''; var t = tr(v); return t == null ? v : t; });
+      return p.out.replace(/\{(\d+)\}/g, function (_, n) { var j = p.idx.indexOf(+n), v = j >= 0 ? m[j + 1] : ''; var t = tr(v); return t == null ? v : (v.match(/^\s*/)[0] || t.match(/^\s*/)[0]) + t.trim() + (v.match(/\s*$/)[0] || t.match(/\s*$/)[0]); });
     }
     return loose(k, 0);
   }
   var has = function (k) { return Object.prototype.hasOwnProperty.call(dict, k); };
+  // 사전과 딱 맞거나, 앞뒤의 글자 아닌 것(숫자·시각·그림)만 떼면 딱 맞는 것
+  function exact(k) {
+    if (has(k)) return dict[k];
+    for (var i = 0; i < pats.length; i++) if (pats[i].re.test(k)) return tr(k);
+    var m = /^([^가-힣]*?)([가-힣][\s\S]*?)([^가-힣]*)$/.exec(k); if (!m || !(m[1] || m[3])) return null;
+    return has(m[2] + m[3]) ? m[1] + dict[m[2] + m[3]] : has(m[2]) ? m[1] + dict[m[2]] + m[3] : null;
+  }
   // 한 마디가 여러 조각으로 이어진 경우: " · "로 나눠 각각, 앞뒤 숫자·기호, 앞(뒤)의 이름 한 낱말
   function loose(k, depth) {
     if (depth > 2) return null;
-    if (k.indexOf(' · ') > 0) {
-      var parts = k.split(' · '), any = false;
-      var outp = parts.map(function (x) { var t = tr1(x, depth + 1); if (t != null && t !== x) { any = true; return t; } return x; });
-      if (any) return outp.join(' · ');
-    }
+    var ex = exact(k); if (ex != null) return ex; // 앞에 시각·이름표만 붙은 한 마디("07:48 기준 · 20초마다 새로")는 나누기 전에 통째로
     var co = /^(.+?:) (.+)$/.exec(k); // "쓰는 것: 인터넷 · …" → 앞말 + 나머지
     if (co && has(co[1])) { var rest = tr1(co[2], depth + 1); return dict[co[1]] + ' ' + (rest == null ? co[2] : rest); }
+    if (k.indexOf(' · ') > 0) {
+      // 이어진 조각을 긴 쪽부터: "더 열어 줄 폴더는 읽기만 · 명령은 공동 작업실에서"처럼 사전 열쇠 안에 " · "가 있는 것
+      var parts = k.split(' · '), n = parts.length, any = false, outp = [];
+      for (var a = 0; a < n;) {
+        var hit = null, z = n;
+        for (; z > a; z--) { var seg = parts.slice(a, z).join(' · '); if (!HANGUL.test(seg)) { if (z === a + 1) hit = seg; continue; } hit = z < n ? exact(seg + ' ·') : null; hit = hit != null ? hit.replace(/\s*·$/, '') : exact(seg); if (hit != null) { any = true; break; } if (z === a + 1) break; }
+        if (hit == null) { z = a + 1; var one = tr1(parts[a], depth + 1); if (one != null && one !== parts[a]) { any = true; hit = one; } else hit = parts[a]; }
+        outp.push(hit); a = z > a ? z : a + 1;
+      }
+      if (any) return outp.join(' · ');
+    }
     var mm = /^([^가-힣]*?)([가-힣][\s\S]*?)([^가-힣]*)$/.exec(k);
     if (mm && (mm[1] || mm[3])) {
       var pu = (mm[3].match(/^[:.?!)…]+/) || [''])[0]; // "…뒀어요: a.txt" → 열쇠 "…뒀어요:" + 값
@@ -76,17 +97,20 @@
   var ATTRS = ['placeholder', 'title', 'aria-label', 'alt', 'data-tip'];
   var skip = function (el) { return !el || (el.closest && el.closest('[translate="no"],script,style,textarea,pre,code')); };
   // 대화 글(번역 안 함) 안의 한집 안내 줄만(⏸·⚠·ℹ·🔴·상태 줄): 사전과 딱 맞을 때만 바꿈 — 사람·AI가 쓴 글은 그대로
-  var HOSTK = /^(?:[⏸⚠ℹ(]|🔴|🔒)|^GitHub |· 작업 #/u;
+  var HOSTK = /^(?:[⏸⏳⚠ℹ(]|🔴|🔒|🏁|🙋|↩|여기까지 했어요:|🧭 흐름 확인 요청:)|^GitHub |· 작업 #/u;
   function hostTr(v) {
     var k = norm(v); if (!k || !HANGUL.test(k) || !HOSTK.test(k)) return null;
     if (has(k)) return dict[k];
     for (var i = 0; i < pats.length; i++) if (HOSTK.test(pats[i].key) && pats[i].re.test(k)) return tr(k);
     return null;
   }
+  window.hjHost = function (s) { if (!ready) return s; var t = hostTr(s), n = String(s).indexOf('\n'); if (t == null && n > 0) t = hostTr(String(s).slice(0, n)); return t == null ? s : t; };   // 방 목록 미리보기처럼 한 줄로 이어 붙인 자리
   function doText(n) {
     var v = n.nodeValue; if (!v || !HANGUL.test(v)) return;
     if (skip(n.parentNode)) {
       var pe = n.parentNode;
+      // 한집이 직접 올린 알림 풍선(data-host)은 사람·AI 글이 아니므로 화면 글처럼 옮긴다
+      if (pe && pe.closest && pe.closest('[data-host]') && !pe.closest('pre,code,.reply')) { var hv = v.split('\n').map(function (l) { var x = tr(l); return x == null ? l : l.match(/^\s*/)[0] + x + l.match(/\s*$/)[0]; }).join('\n'); if (hv !== v) n.nodeValue = hv; return; }
       if (pe && pe.closest && pe.closest('.bubble,.bub') && !pe.closest('pre,code,.reply')) { var nv = v.split('\n').map(function (l) { var ht = hostTr(l); return ht == null ? l : l.match(/^\s*/)[0] + ht; }).join('\n'); if (nv !== v) n.nodeValue = nv; }
       return;
     }

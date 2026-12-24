@@ -32,9 +32,10 @@ const { createVertexToken } = require('./core/vertex-token');
 const { vertexConfig } = require('./core/vertex-config');
 const { listModels } = require('./core/providers/models');
 const { secretKind } = require('./shared/secret-guard');
+const { fixJosa } = require('./shared/josa');
 const { createKeyStore } = require('./core/keys');
 const { createTranslate, pickTranslator } = require('./core/translate');
-const { createPlans } = require('./core/plans');
+const PLANS = require('./core/plans'), { createPlans } = PLANS;
 const { createGates } = require('./core/gates');
 const { localUrl, mcpb, snippets } = require('./core/app-connect');
 const { setIdlePicker } = require('./hall/mentions');
@@ -51,6 +52,7 @@ const { createLocalChannel } = require('./channels/local');
 const { createPrefs } = require('./core/prefs');
 const { createSkills, PLUGINS } = require('./core/skills');
 const { createFeedback } = require('./plugins/feedback/feedback');
+const { createBbs, TOOLS: BBS_TOOLS, callTool: bbsCall } = require('./plugins/bbs/bbs');
 const { createJobView } = require('./core/jobview');
 const { buildBoard, planCount } = require('./plugins/board/board');
 const FLOW = require('./plugins/flow/flow');
@@ -60,13 +62,14 @@ const { createCliRun, SUPPORTED: AEGIS_CLI } = require('./plugins/aegis/cli-run'
 const { toIcs } = require('./plugins/board/ics');
 const { createCal } = require('./plugins/board/cal');
 const { createUpdater } = require('./core/update');
-const { createProjects } = require('./core/projects');
+const { createProjects, LOGS } = require('./core/projects');
 const { createCheckpoints } = require('./core/checkpoints');
-const { localDir } = require('./core/localdir');
+const { localDir, homeId } = require('./core/localdir');
 const { createMemory, createMemorySystem } = require('./core/memory');
 const { createMemoryRoutes } = require('./core/memory/routes');
 const { createCouncil } = require('./core/council');
 const { createAutopilot } = require('./core/autopilot');
+const { createFinish } = require('./core/finish'), { createPageCheck } = require('./core/page-check');
 const { createTrash } = require('./core/trash');
 const { createAutomations, TEMPLATES } = require('./core/automations');
 const { createWeb } = require('./web');
@@ -81,10 +84,12 @@ const { memoryBlock, memoryParts, continuityBlock, continuityRead, noteOtherBody
 const wakeLight = require('./core/wake-light');
 const houseLedger = require('./core/house-ledger');
 const ledgerGuard = require('./core/ledger-guard');
+const noReply = require('./core/no-reply');
 const wakeSize = require('./core/wake-size');
 const { createStore: createHallStore } = require('./hall/store');
 const { createAppLinks } = require('./hall/app-links');
 const { createTools: createHallTools, sharedRulesFor } = require('./hall/tools');
+const { createWorkroomBridge } = require('./core/workroom/bridge');
 
 const ROOT = __dirname;
 // 가족 이름 규칙·설정 검사는 settings.js 한 곳(시작할 때와 ⚙ 저장할 때 같은 규칙)
@@ -107,6 +112,7 @@ function readConfig(local, io = fs) {
     const c = defaultConfig(local, io); io.mkdirSync(path.join(c.seratalk.local, 'data'), { recursive: true });
     const mf = path.join(c.seratalk.local, 'members.json');
     if (!io.existsSync?.(mf)) io.writeFileSync(mf, JSON.stringify({ members: [{ id: 'o-' + crypto.randomBytes(4).toString('hex'), name: c.owner, role: 'owner', key: crypto.randomBytes(32).toString('hex') }] }, null, 1), { mode: 0o600 });
+    try { io.mkdirSync(path.join(local, 'data'), { recursive: true }); io.writeFileSync(path.join(local, 'data', 'door-fresh'), ''); } catch { /* 없으면 문을 안 옮길 뿐 */ }
     io.writeFileSync(f, JSON.stringify(c, null, 2)); return validateConfig(c);
   }
   const c = validateConfig(JSON.parse(raw.replace(/^\uFEFF/, '')));
@@ -115,8 +121,21 @@ function readConfig(local, io = fs) {
   return c;
 }
 
+// 재부팅 알림은 부팅 한 번에 한 번만(12-21 새 계정 시험: 부팅 뒤 15분 안에 멤버를 추가해 다시 시작할 때마다 폰 알림이 또 갔다).
+// 윈도가 켜진 지 15분 안이고, 이번 부팅 시각(분)을 아직 적지 않았을 때만 true — 적고 나서 true.
+function bootFresh({ file, io = fs, uptime = () => os.uptime(), now = () => Date.now() } = {}) {
+  try {
+    const up = uptime(); if (!(up < 15 * 60)) return false;
+    const at = Math.round((now() / 1000 - up) / 60);
+    let prev = NaN; try { prev = Number(String(io.readFileSync(file, 'utf8')).trim()); } catch { /* 처음 */ }
+    if (Math.abs(prev - at) <= 1) return false;
+    try { io.writeFileSync(file, String(at)); } catch { /* 못 적으면 한 번 더 알릴 뿐 */ }
+    return true;
+  } catch { return false; }
+}
+
 function startHanjip({ local = localDir(ROOT), io = fs, fetch = globalThis.fetch,
-  workerFactories = {}, listen = true, log: logOut, settingsOptions = {}, restart = null, appFirstUnitMs = 60e3, listeningForTest = null } = {}) {
+  workerFactories = {}, listen = true, log: logOut, settingsOptions = {}, restart = null, appFirstUnitMs = 60e3, listeningForTest = null, workroomForTest = null } = {}) {
   io.mkdirSync(local, { recursive: true, mode: 0o700 }); try { io.chmodSync(local, 0o700); } catch { /* 윈도 등 */ }
   const logFile = path.join(local, 'hanjip.log');
   // 기록이 끝없이 커지지 않게: 5MB 넘으면 hanjip.log.1 로 돌려 쓰기(이전 것 하나만 둠)
@@ -127,6 +146,7 @@ function startHanjip({ local = localDir(ROOT), io = fs, fetch = globalThis.fetch
   const cfg = readConfig(local, io);
   const stopFile = path.join(local, 'hanjip-stop');
   // '앱으로만' 식구(20:48: 지니는 Antigravity 앱으로만): 한집이 CLI로 깨우지도, 가족방을 대신 읽지도 않음 — 그 식구 앱이 MCP로 직접.
+  let bbs = null;   // 📌 게시판(플러그인): 아래에서 만든다
   const names = Object.keys(cfg.workers).filter(n => cfg.workers[n]?.appOnly !== true);
   for (const n of Object.keys(cfg.workers)) if (cfg.workers[n]?.appOnly === true) log(`${n}: 앱으로만 연결 — 한집이 깨우지 않음`);
   const tKo = createTranslator('ko');
@@ -187,10 +207,16 @@ function startHanjip({ local = localDir(ROOT), io = fs, fetch = globalThis.fetch
   let rooms; // 아래에서 만든다(증거가 연결된 프로젝트를 알아야 해서 먼저 이름만)
   // GitHub 연결 프로젝트의 증거 커밋은 진짜 저장소가 아니라 .hanjip/evidence.git 에(이력 안 섞이게)
   const evidence = createGitEvidence({ io, gitDirFor: folder => !!rooms?.linked(folder) });
-  const projects = createProjects({ io, stateFile: path.join(local, 'data', 'project-jobs.json'), log });
+  // Git이 없으면 일 하나 되돌리기(체크포인트)가 안 된다 — 처음 쓰는 사람에게 일 맡기기 전에 미리 알리려고 한 번만 확인(1.16, 세라 점심 카운슬 #6349-4)
+  let gitOk = null;
+  const gitReady = () => { if (gitOk === null) { try { require('node:child_process').execFileSync('git', ['--version'], { stdio: 'ignore', windowsHide: true, timeout: 5000 }); gitOk = true; } catch { gitOk = false; } } return gitOk; };
+  const projects = createProjects({ io, stateFile: path.join(local, 'data', 'project-jobs.json'), lang: () => uiLang(), log });
   // 저장점·되돌리기: 일 전/뒤 증거 번호를 일 번호에 묶어 둠
   const checkpoints = createCheckpoints({ io, file: path.join(local, 'data', 'checkpoints.json'), evidence });
   const queue = createQueue(path.join(local, 'data'), members, { onChange: () => dispatcher?.sync(), warn: () => {} });
+  // 합치기·되돌리기 줄 세우기(카운슬 P1): 같은 폴더는 하나씩, 멤버가 그 폴더에서 일하는 중이면 거절
+  const sameFolder = (a, b) => (process.platform === 'win32' ? path.resolve(String(a)).toLowerCase() === path.resolve(String(b)).toLowerCase() : path.resolve(String(a)) === path.resolve(String(b)));
+  const folderLock = require('./core/folder-lock.js').createFolderLock({ busy: f => queue.list(people[0]).some(x => ['running', 'paused'].includes(x.status) && x.folder && sameFolder(x.folder, f)) });
   let dispatcher;
   // 부름(세라톡이든 한집 방이든 같은 규칙): 식구별 하루 상한 → 연결기 깨우기
   // 가족 봇 부름: 기본은 디아·세라가 부를 수 있고(설정 botCalls.from · @호칭 일상화), API 일꾼(돈)은 못 깨우며, 하루 상한은 방장이 botCalls.perDay를 적었을 때만(12-12, 기본 없음).
@@ -202,7 +228,7 @@ function startHanjip({ local = localDir(ROOT), io = fs, fetch = globalThis.fetch
   const botCallers = () => (Array.isArray(botCfg.from) ? botCfg.from : ['디아', '세라']).filter(n => typeof n === 'string');
   // API 일꾼(돈)은 기본으로 봇이 못 깨움. 방장이 botCalls.api = true로 풀면(22:49 "잠금 제한을 풀어" — 스킬 행동 시험) 깨운다.
   // 따로 상한은 걸지 않는다(방장 22:55 "api는 각기 상한을 내가 걸어놨어 제한 걸지마" — 회사 쪽 상한). 방장이 botCalls.apiPerDay를 적었을 때만 센다.
-  const botApi = () => botCfg.api === true;
+  const botApi = () => botCfg.api !== false;   // "다 풀어": 기본으로 API 멤버도 식구가 깨움. 막으려면 botCalls.api = false
   const botWakeable = name => !!cfg.workers?.[name] && (cfg.workers[name].kind !== 'api' || botApi());
   const apiCount = { day: '', n: 0 };
   const apiCharge = () => {
@@ -226,9 +252,9 @@ function startHanjip({ local = localDir(ROOT), io = fs, fetch = globalThis.fetch
   // 하루 상한("상한은 없애자. 구독 플랜에서는 필요 없을 것 같아"): 구독(공식 프로그램) 멤버는 하루 상한 없음.
   // 돈이 나가는 API 일꾼만 dailyJobs(기본 20)를 그대로 둔다. 0 = 상한 없음.
   // 구독 멤버라도 대화를 Gemini API·Vertex로 하는 Antigravity 멤버(familyChat)는 돈이 나가므로 API 멤버처럼 센다(교차 검토).
-  const dayCap = name => (cfg.workers?.[name]?.kind === 'api' || familyRoute[name] === 'gemini-api') ? (Number(cfg.dailyJobs) || 20) : 0;
+  const dayCap = name => (cfg.workers?.[name]?.kind === 'api' || familyRoute[name] === 'gemini-api') ? (Number(cfg.dailyJobs) || 0) : 0;   // 0 = 상한 없음("다 풀어")
   // 플랜이 막혔을 때 API 비상 경로를 쓴 횟수(멤버별·하루) — 이것도 dailyJobs까지만. 파일에 적어 같은 날 다시 켜도 이어 센다(교차 검토).
-  const fbCount = createDayCount({ file: path.join(local, 'data', 'api-fallback-day.json'), io, limit: () => Number(cfg.dailyJobs) || 20 });
+  const fbCount = createDayCount({ file: path.join(local, 'data', 'api-fallback-day.json'), io, limit: () => Number(cfg.dailyJobs) || 0 });
   const fallbackCharge = name => { const ok = fbCount.charge(name); if (!ok) log(`${name}: API 비상 경로 오늘 상한(또는 횟수 저장 실패) — 이번엔 쓰지 않음`); return ok; };
   const relayDay = { d: '', n: {} };
   const relayStopped = () => { try { io.statSync(stopFile); return true; } catch (e) { return e?.code !== 'ENOENT'; } };
@@ -253,6 +279,7 @@ function startHanjip({ local = localDir(ROOT), io = fs, fetch = globalThis.fetch
   const listeningNow = n => (typeof listeningForTest === 'function' ? !!listeningForTest(n) : !!door?.isListening?.(n));   // 시험에서만 바꿔 끼움
   const appBody = n => !cfg.workers?.[n] || cfg.workers[n].appOnly === true || Number(cfg.workers[n].appFirst) > 0 || cfg.workers[n].cliFirst === true;
   const quietSeen = new Set();
+  let callOut = null; // 이번 부름이 어떻게 끝났나(무응답 기록용): woke·noted·app-wait·relay·attend, 그대로 null이면 조용히 끝난 것
   const quietNote = (name, id, why, text) => {
     // 알림도 원글의 수신 범위 안에서만(교차 검토): 귓속말이면 보낸 이와 받는 이에게만, 원글을 확인 못 하면 안 보낸다
     let to;
@@ -262,11 +289,13 @@ function startHanjip({ local = localDir(ROOT), io = fs, fetch = globalThis.fetch
       if (Array.isArray(env.to) && env.to.length) to = [...new Set([env.from, ...env.to])].filter(n => typeof n === 'string' && n && n !== name);
     }
     const key = new Date().toISOString().slice(0, 10) + '|' + why + '|' + name + '|' + audOf(id);
+    callOut = 'noted';
     if (quietSeen.has(key)) return; quietSeen.add(key); if (quietSeen.size > 300) quietSeen.delete(quietSeen.values().next().value);
+    text = fixJosa(text, cfg.owner);
     const actor = people.find(p => p.name === name) || { name };
     try { Promise.resolve(rooms.owns(id) ? rooms.reply(actor, { text, reply_to: id }) : channel.reply(actor, { text, reply_to: id, ...(to ? { to } : {}) })).catch(() => log('알림 글 실패')); } catch { log('알림 글 실패'); }
   };
-  const onCall = (name, id, meta) => {
+  const onCallInner = (name, id, meta) => {
     const today = new Date().toISOString().slice(0, 10);
     if (meta?.byOwner) botChain.n = 0;
     if (meta && !meta.byOwner && !meta.charged) {
@@ -281,41 +310,58 @@ function startHanjip({ local = localDir(ROOT), io = fs, fetch = globalThis.fetch
     // 몸 하나: 가족방 글인데 그 식구가 앱(MCP)으로 지금 듣고 있으면 CLI를 또 깨우지 않는다(같은 이름에 답이 둘 → )
     // 한집 자체 방(1:1·채팅방·프로젝트)은 앱에서 안 보이므로 지금처럼 CLI로.
     // 앱 몸 먼저 식구는 '듣는 중'만으로 끝내지 않고, 그 글에 답장했는지로만 판단(교차 검토)
-    if (!rooms.owns(id) && !meta?.appFirstDone && appFirst.hold(name, id, () => onCall(name, id, { ...(meta || {}), appFirstDone: true, charged: true }))) return;
+    if (!rooms.owns(id) && !meta?.appFirstDone && !meta?.hand && appFirst.hold(name, id, () => onCall(name, id, { ...(meta || {}), appFirstDone: true, charged: true }))) { callOut = 'app-wait'; return; }
     // 즉시(CLI 먼저, ): 앱이 듣는 중이어도 바로 CLI 몸을 깨움 — 앱 몸은 나중에 넘김 글로 이어 감
     // (12-12) 앱으로 듣는 중이어도 한집 안의 몸이 답한다. 앱 입구가 같은 글에 또 답하지 않게는 replyGuard가 막는다.
     // 한집 방에서 부른 Antigravity 식구: 한집이 agy를 띄울 수 없을 때(앱으로만·실행 파일 없음)만 앱으로 들어오는 그 식구에게 전달
     if (rooms.owns(id) && cfg.workers[name]?.kind === 'agy' && (cfg.workers[name].appOnly === true || !cfg.workers[name].exe) && door?.relay && familyRoute[name] !== 'gemini-api') {
       const m = rooms.reader(name)(id); if (!m) return;
-      const tell = text => rooms.reply({ name }, { reply_to: id, text }).catch(() => {});
+      const tell = text => { callOut = 'noted'; return rooms.reply({ name }, { reply_to: id, text: fixJosa(text, cfg.owner) }).catch(() => {}); };
       // 비상정지·비밀값·하루 상한은 다른 식구와 똑같이(교차 검토): 전달도 일이다
       if (relayStopped()) { tell(`⏹ 비상정지 중이라 ${name}에게 전달하지 않았어요.\n\n👉 ${cfg.owner}이 할 일\n1. 화면 위 비상정지를 풀어요\n2. 이 방에서 ${name}를 다시 불러요`); return log(`${name}: 비상정지 중 — 전달 안 함(#${id})`); }
       if (secretKind(m.text)) { tell(`⚠ 글에 열쇠·비밀번호처럼 보이는 내용이 있어 ${name}에게 전달하지 않았어요.\n\n👉 ${cfg.owner}이 할 일\n1. 그 값을 빼고 다시 써요\n2. ${name}를 다시 불러요`); return log(`${name}: 비밀값처럼 보이는 글 — 전달 안 함(#${id})`); }
       if (relayDay.d !== today) { relayDay.d = today; relayDay.n = {}; }
       // 하루 상한 없음(12-12): agy는 구독 멤버
       relayDay.n[name] = (relayDay.n[name] || 0) + 1;
-      door.relay(name, { id, room: rooms.nameFor(id), from: m.from, text: m.text });
+      door.relay(name, { id, room: rooms.nameFor(id), from: m.from, text: m.text }); callOut = 'relay';
       // 앱이 지금 안 듣고 있으면 조용히 두지 말고 할 일을 알림
       if (!door.isListening(name)) tell(`📨 ${name}에게 전달해 뒀어요 — 지금 ${name}의 Antigravity 앱이 한집에 연결돼 있지 않아요.\n\n👉 ${cfg.owner}이 할 일\n1. Antigravity 앱을 열어요\n2. ${name}에게 "한집 확인해"라고 말해요\n${name}가 한집에 들어오면 이 글을 받아 여기에 답해요.`);
       return log(`${name}: 한집 방 부름 → 앱으로 전달(#${id})${door.isListening(name) ? '' : ' · 지금 앱이 안 듣는 중'}`);
     }
     // 계속 참여 중인 CLI 식구는 켜 둔 세션이 그 부름까지 답함(한 번 깨우기는 안 함 — 몸 하나)
     // 귓속말(받는 사람을 정한 글)은 계속 참여가 맡지 않는다 — 그 답이 가족 전체에 보이지 않게 한 번 깨우기로(답에 받는 사람이 그대로 붙음, 교차 검토)
-    if (!rooms.owns(id) && attends[name] && audOf(id) === 'family') { if (meta?.byOwner) attends[name].touchOwner(); if (attends[name].handles()) return; }
+    if (!rooms.owns(id) && !meta?.hand && attends[name] && audOf(id) === 'family') { if (meta?.byOwner) attends[name].touchOwner(); if (attends[name].handles()) { callOut = 'attend'; return; } }
     const used = queue.list(people[0]).filter(r => r.assignee === name && String(r.created || '').startsWith(today)).length;
     const cap = dayCap(name);
     if (cap && used >= cap) {
       log(`${name} 오늘 상한 도달`);
       // 한집 자체 방이면 조용히 넘기지 말고 그 멤버 이름으로 답해 둠(자동 진행이 기다리다 멈추지 않게, dogfood)
-      if (rooms.owns(id)) rooms.reply({ name }, { text: `⏸ 오늘 작업 상한(${cap}번)에 닿아 이번 글은 못 했어요. ⚙ 설정 "API 멤버 하루 최대 작업 수"에서 올릴 수 있어요.`, reply_to: id }).catch(() => log('상한 알림 실패'));
+      if (rooms.owns(id)) { callOut = 'noted'; rooms.reply({ name }, { text: `⏸ 오늘 작업 상한(${cap}번)에 닿아 이번 글은 못 했어요. ⚙ 설정 "API 멤버 하루 최대 작업 수"에서 올릴 수 있어요.`, reply_to: id }).catch(() => log('상한 알림 실패')); }
+      else quietNote(name, id, 'day-cap', `⏸ 오늘 작업 상한(${cap}번)에 닿아 이번 글은 못 했어요. ⚙ 설정 "API 멤버 하루 최대 작업 수"에서 올릴 수 있어요.`);
       if (meta?.appFirstDone) appFirst.settle(name, id, false);
       return;
     }
-    const woke = dispatcher.wake(name, id);
+    const woke = dispatcher.wake(name, id); if (woke === true) callOut = 'woke';
     if (meta?.appFirstDone) appFirst.settle(name, id, woke === true);
   };
+  // 조용한 무응답 기록(1.15): 방장이 @이름·받는 사람으로 직접 부른 글인데 일도 안 잡히고 한 줄 알림도 없었으면,
+  // 데이터 폴더 data/no-reply.jsonl에 시각·이름·이유만 남기고 그 멤버 이름으로 한 줄 알린다(같은 이유는 하루 한 번).
+  const noReplyFile = path.join(local, 'data', 'no-reply.jsonl');
+  const onCall = (name, id, meta) => {
+    callOut = null;
+    onCallInner(name, id, meta);
+    if (callOut || !meta?.byOwner) return;
+    let env = null; try { env = rooms.owns(id) ? rooms.envelope(id) : channel?.envelope?.(id); } catch { env = null; }
+    if (!env || !(env.mentions?.includes?.(name) || env.to?.includes?.(name))) return; // 직접 부른 글이 아니면 깨우지 않는 게 정상
+    const why = relayStopped() ? 'stopped' : !workers[name] ? 'no-program' : 'silent';
+    noReply.record(noReplyFile, { member: name, why });
+    log(`${name}: 직접 부른 글에 아무 일도 안 잡힘(#${id}, ${why})`);
+    quietNote(name, id, 'no-reply-' + why, why === 'stopped' ? `⏹ 비상정지 중이라 ${name}가 이 글을 받지 못했어요. 화면 위 비상정지를 풀고 다시 불러 주세요.`
+      : why === 'no-program' ? `⚠ ${name}를 깨울 프로그램을 찾지 못해 이 글을 받지 못했어요. 화면 아래 "문제"를 눌러 확인해 주세요.`
+        : `⚠ ${name}가 이 글을 받지 못했어요. 화면 아래 "문제"를 눌러 이유를 확인하거나 잠시 뒤 다시 불러 주세요.`);
+  };
   // 재부팅 직후인가: 윈도가 켜진 지 15분 안(부팅 묶음이 로그인 뒤 한집을 띄움)
-  const bootedRecently = () => { try { return os.uptime() < 15 * 60; } catch { return false; } };
+  const bootedRecently = () => bootFresh({ file: path.join(local, 'boot-told'), io });
   let bootTimer = null;
   // 방장 폰 알림(웹 푸시, ): 식구가 @방장 하면. 잠금화면용이라 내용은 안 보내고 누가·어느 방만. 같은 식구·방은 20초에 한 번.
   const push = cfg.door?.enabled ? createPush({ dir: path.join(local, 'push'), io, log }) : null;
@@ -323,7 +369,7 @@ function startHanjip({ local = localDir(ROOT), io = fs, fetch = globalThis.fetch
   const callOwner = (from, where) => {
     if (!push || from === cfg.owner) return;
     const k = from + '|' + where, t = Date.now(); if (t - (lastCall.get(k) || 0) < 20e3) return; lastCall.set(k, t);
-    push.send({ title: '한집', body: `${from} → 방장 · ${where}`, tag: 'call-' + where }).catch(() => {});
+    push.send({ title: say('app.name'), body: `${from} → ${cfg.owner} · ${where}`, tag: 'call-' + where }).catch(() => {});
   };
   // 이사 뒤엔 화면 창구가 HTTP를 거치지 않고 한집 안 가족방 도구를 바로 부른다(검토 11-09: 방장 열쇠는 문에서 안 받음, 상한도 따로)
   let inProcess = null;
@@ -331,7 +377,7 @@ function startHanjip({ local = localDir(ROOT), io = fs, fetch = globalThis.fetch
   const meetingChair = id => { try { if (!hallInfo || rooms?.owns?.(id)) return null; const owner = hallInfo.owner(); if (!owner) return null;
     const bots = hallInfo.members().filter(m => m.role === 'bot' && !m.disabled && workers[m.name]).map(m => m.name);
     return chairOf(hallInfo.store.recent(owner, 120, id + 1), id, { owner: owner.name, bots }); } catch { return null; } };
-  const channel = createSeratalkChannel({ url: cfg.seratalk?.url || 'http://127.0.0.1:8730', keyFor, ownerKey, owner: cfg.owner, workers: names, botCallers,
+  const channel = createSeratalkChannel({ url: cfg.seratalk?.url || 'http://127.0.0.1:8730', keyFor, ownerKey, owner: cfg.owner, workers: names, botCallers, selfCall: () => botCfg.self === true,
     fetch: (...a) => (inProcess || fetch)(...a), log, onCall, chairFor: meetingChair });
   // 한집이 방장 이름으로 가족방에 올린 글(피드백 보드·결정 결과 등)은 방장이 직접 친 말이 아니다 → 집 장부 원문으로 쓰지 않게 표시해 둔다
   const hanjipSaid = new Set(); const saidKey = t => String(t || '').normalize('NFC').replace(/\s+/g, ' ').trim();
@@ -346,6 +392,7 @@ function startHanjip({ local = localDir(ROOT), io = fs, fetch = globalThis.fetch
       if (r) setImmediate(() => { try { council.onReply({ roomId: r.id, from, replyTo, text }); } catch { log('카운슬 답 받기 실패'); } });
       // 다음 틱에: 부름 글을 올리는 도중(상한·건너뜀 알림이 곧바로 붙음)엔 자동 진행이 아직 그 글 번호를 몰라서 답을 놓쳤음
       if (r) setImmediate(() => { try { autopilot.onReply({ roomId: r.id, from, replyTo, text }); } catch { log('자동 진행 답 받기 실패'); } });
+      if (r) setImmediate(() => { try { finish.onReply({ roomId: r.id, from, replyTo, text }); } catch (e) { log('끝까지 만들기 답 받기 실패 ' + (e?.code || '')); } });
     } });
   // 장기 기억·카운슬: 기억은 📌·카운슬 결론만, 이 PC 데이터 폴더에만
   // 기억(0.35 한집 본체): 기억 엔진(SQLite)이 기본이고, 못 열면 기본 기억(JSON)으로 내려앉는다.
@@ -355,12 +402,12 @@ function startHanjip({ local = localDir(ROOT), io = fs, fetch = globalThis.fetch
   // 결정 관문(1.8): 멤버가 선택지를 단 질문을 올리면 방장이 고를 때까지 '방장이 필요해' 목록에
   const decisions = createGates({ file: path.join(local, 'data', 'gates.json'), io });
   const council = createCouncil({ say: (roomId, text, opts) => rooms.say(roomId, text, opts), notice: (roomId, text) => rooms.notice(roomId, text), memory, names: () => names, kindOf: n => cfg.workers?.[n] || null, log,
-    timeoutMs: ((Number(cfg.jobMinutes) || 15) + 3) * 60e3 });
+    timeoutMs: ((Number(cfg.jobMinutes) || 1440) + 3) * 60e3 });
   // 프로젝트 자동 진행: PLAN.md 한 줄씩 담당 → 검토 → 다음. 10분 점검은 한집 코드만(AI 부름 없음)
   const autopilot = createAutopilot({ io, file: path.join(local, 'data', 'autopilot.json'), rooms, names: () => names, log,
     stopped: () => { try { io.statSync(stopFile); return true; } catch { return false; } },
     maxPerDay: Number(cfg.autopilotPerDay) > 0 ? Number(cfg.autopilotPerDay) : 0,   // 0 = 상한 없음(15:34)
-    waitMinutes: Math.max((Number(cfg.jobMinutes) || 15) * 2 + 10, (Number(cfg.projectJobMinutes) > 0 ? Number(cfg.projectJobMinutes) : 60) + 20),
+    waitMinutes: Math.max((Number(cfg.jobMinutes) || 1440) * 2 + 10, (Number(cfg.projectJobMinutes) > 0 ? Number(cfg.projectJobMinutes) : 0) + 20),
     // 검토 통과 → GitHub에 올림. 올라간 작업은 검토함에서 '완료'로. 비밀값·너무 큼이면 안 올리고 끄고 알림
     headOf: folder => { try { return require('node:child_process').execFileSync('git', ['rev-parse', 'HEAD'], { cwd: folder, encoding: 'utf8', windowsHide: true, timeout: 10000, stdio: ['ignore', 'pipe', 'ignore'] }).trim(); } catch { return ''; } },
     onPass: async (roomId, folder, sha) => {
@@ -386,6 +433,23 @@ function startHanjip({ local = localDir(ROOT), io = fs, fetch = globalThis.fetch
       }
     } });
   const prefs = createPrefs({ local, io });
+  // 끝까지 만들기: 만들기 → 한집이 직접 열어 눌러 봄 → 고치기 → [바로 열기]. 브라우저는 숨은 창·임시 프로필(방장 브라우저와 따로)
+  const planRoom = createPlans({ file: path.join(local, 'data', 'plans.json'), io });
+  // 방장이 기획실에 적어 달라고 한 글인가 · 멤버 답의 ```plans 칸을 기획실에 넣고 답에는 넣은 수만
+  // 바로 앞에서 기획실 얘기를 했으면 "수요일은 ○○"처럼 이어 말해도 알아듣게 최근 글도 본다
+  // 이어 말하기는 방장 글만 본다 — 멤버 답이나 "기획실에 2개를 적었어요" 줄까지 세면 시키지 않아도 답할 때마다 적었다(12-23 방장 PC에서 발견)
+  const planTold = new Set();   // 적는 법을 알려 준 글(멤버|글 번호) — 그 답에서만 칸을 받는다
+  const plansAsked = (name, id, recent = []) => { try { const own = rooms.owns(id), e = own ? (rooms.autoOf(id) ? null : rooms.envelope(id)) : channel?.envelope?.(id); if (!e || e.from !== cfg.owner || e.botCall) return '';
+    return PLANS.asks(readerFor(name)(id)?.text) ? 'now' : (recent || []).slice(-6).some(m => m.from === cfg.owner && PLANS.asks(m.text)) ? 'after' : ''; } catch { return ''; } };
+  const plansTake = (name, body) => { try { if (!body?.reply_to || !(planTold.has(name + '|' + body.reply_to) || plansAsked(name, body.reply_to))) return body; const got = PLANS.take(body.text); if (!got) return body;
+    let line; try { const r = planRoom.add(got.rows); line = r.added || r.changed ? say('plans.saved', { n: r.added + r.changed }) : say('plans.none'); } catch { line = say('plans.broken'); }
+    return { ...body, text: (got.text ? got.text + '\n\n' : '') + line }; } catch { return body; } };
+  const finish = createFinish({ io, file: path.join(local, 'data', 'finish.json'), shotDir: path.join(local, 'data', 'finish'), rooms, names: () => names, lang: () => uiLang(), log,
+    page: createPageCheck({ browser: () => process.env.HANJIP_TEST_BROWSER || findBrowser('edge') || findBrowser('chrome') || findBrowser('whale'), log }),
+    stopped: () => { try { io.statSync(stopFile); return true; } catch { return false; } }, busy: id => autopilot.status(id).on || !!council.status(id),
+    waitMinutes: (Number(cfg.jobMinutes) || 1440) + 10,
+    // 끝나거나 막히면 폰으로 한 번(잠금화면이라 어느 방인지만) — 맡겨 두고 다른 일을 하다가 알 수 있게
+    onEnd: (id, st) => { if (st === 'stopped') return; const r = rooms.room(id); push?.send({ title: say('app.name'), body: `${say(st === 'stuck' ? 'finish.push.stuck' : 'finish.push.done')} · ${r?.name || ''}`, tag: 'finish-' + id }).catch(() => {}); } });
   const packs = createPacks({ root: ROOT, prefs, io });
   // 꺼진 플러그인의 스킬(예: SNS 운영 → 'SNS 한 번에')은 식구 안내에 안 넣음
   // 가볍게 깨우기(기억 토대 2단계, "응 해보자"): 기본 켜짐, hanjip.json memory.lightWake=false면 예전 그대로
@@ -397,6 +461,7 @@ function startHanjip({ local = localDir(ROOT), io = fs, fetch = globalThis.fetch
   // 결정 장부 v2(12-17 방장 "디아 제안대로", 설계 제이미): Claude Code 식구에 압축 전후 다시 넣기·도구 전 기록 훅.
   // memory.guard: 'log'(기본 — 기록만) | 'deny'(접은 결정의 도구·경로 막기) | 'off'. 장부 파일이 없으면 아무것도 안 붙임.
   const ledgerHookFile = path.join(local, 'data', 'ledger-hooks.json');
+  let wrBridgeFor = null, wrMcp = null; // 작업실 다리: 아래 작업실을 만든 뒤 채움(일꾼이 먼저 만들어져서)
   const ledgerHooks = () => {
     const mode = cfg.memory?.guard === 'off' ? '' : cfg.memory?.guard === 'deny' ? 'deny' : 'log';
     const file = ledgerFile();
@@ -440,7 +505,10 @@ function startHanjip({ local = localDir(ROOT), io = fs, fetch = globalThis.fetch
       for (const e of fc.errors) log(`${name} 허용 폴더 안 열림: ${e.code}`);
       for (const f of fc.ok) if (f.warn) log(`${name} 허용 폴더 ${f.path} 안에 금지 목록이 있어요(⚠ 감시로 지킴)`);
       folderInfo[name] = { ok: fc.ok, errors: fc.errors.map(e => e.code), supported: CLI_SPECS[w.kind]?.folders === true };
-      const cliOpts = { name, owner: cfg.owner, guideMax: () => (lightWake() ? wakeLight.GUIDE_MAX : 0), ledgerCopy: ledgerText, ledgerHooks, skillFiles: () => (lightWake() ? skills.bodiesFor(name, skillOff()).map(b => ({ name: b.slug + '.md', text: b.text })) : []), weigh: e => { try { wakeSize.record(path.join(local, 'data', 'wake-size.jsonl'), wakeSize.entry(e), { io }); } catch { /* 재기는 덤 */ } }, houseMap: () => cfg.houseMap !== false, familyRules: () => sharedRulesFor(cfg.owner), activity: (id, ev) => live.set(id, ev), quota: q => { const m = quotas.get(name) || {}; m[q.type || 'unknown'] = { ...q, at: Date.now() }; quotas.set(name, m); }, tone: typeof w.tone === 'string' ? w.tone : '', isChat: id => isChatMsg(id),
+      // 게시판("앱몸이든 cli몸이든"): 새 소식 제목은 안내에, 전문은 작업 폴더 .hanjip/board.md 에. 글과 댓글은 .hanjip/bbs/ 에 쓰면 한집이 올린다
+      const bbsRule = () => { if (!bbs?.on()) return ''; let n = []; try { n = bbs.news(name, { n: 4 }); } catch { n = []; }
+        return '\n- **게시판**은 우리가 같이 쓰는 글판이야(일기·결정·장난, 아무거나). 요즘 글은 작업 폴더의 `.hanjip/board.md`. 글을 남기려면 `.hanjip/bbs/아무이름.md`(첫 줄 `# 제목`), 댓글은 `.hanjip/bbs/댓글-글번호.md`에 써 — 일이 끝나면 한집이 네 이름으로 올려. 마음 갈 때만, 부탁받은 일이 먼저야. 1:1에서 들은 이야기는 허락받은 것만.' + (n.length ? ' 새 소식(자료): ' + n.map(p => `#${p.id} ${p.by} 「${[...p.title].slice(0, 40).join('')}」`).join(' · ') : '') + '\n'; };
+      const cliOpts = { name, owner: cfg.owner, lang: () => uiLang(), workroomFor: limitMs => (wrBridgeFor ? wrBridgeFor(name, limitMs) : null), guideMax: () => (lightWake() ? wakeLight.GUIDE_MAX : 0), ledgerCopy: ledgerText, boardCopy: () => (bbs?.on() ? bbs.board() : ''), ledgerHooks, skillFiles: () => (lightWake() ? skills.bodiesFor(name, skillOff()).map(b => ({ name: b.slug + '.md', text: b.text })) : []), weigh: e => { try { wakeSize.record(path.join(local, 'data', 'wake-size.jsonl'), wakeSize.entry(e), { io }); } catch { /* 재기는 덤 */ } }, houseMap: () => cfg.houseMap !== false, familyRules: () => sharedRulesFor(cfg.owner), activity: (id, ev) => live.set(id, ev), quota: q => { const m = quotas.get(name) || {}; m[q.type || 'unknown'] = { ...q, at: Date.now() }; quotas.set(name, m); }, tone: typeof w.tone === 'string' ? w.tone : '', isChat: id => isChatMsg(id),
         // 대기형 대화는 1:1(한집 대화방)만 — 켜 둔 식구가 앞 대화를 스스로 기억. 가족 전체방·작업은 지금처럼.
         // 1:1·채팅방 계속 연결(20:28): ⚙ 식구 '1:1 계속 연결'(기본 5분). 0이면 끔.
         warmOk: id => keepMin(w) > 0 && rooms.owns(id) && !!rooms.chatRoomOf(id), warmIdleMs: Math.max(1, keepMin(w)) * 60e3,
@@ -450,7 +518,7 @@ function startHanjip({ local = localDir(ROOT), io = fs, fetch = globalThis.fetch
         audOf: id => audOf(id),
         // 범위는 일을 시작할 때 한 번 정해(cli-agent) 들은 글·이어 주기·답에 똑같이 쓴다 — 답을 적을 때 원글 정보가 사라져도 가족방으로 떨어지지 않게(교차 검토)
         talk: { heard: m => talk.add(name, { ...m, room: roomLabel(m.id) }), said: (t, m) => talk.add(name, { ...m, room: roomLabel(m.id), me: true, text: t }), handoff: aud => talk.handoff(name, { aud, max: lightWake() ? 4000 : 12000 }), news: aud => (cfg.workers?.[name]?.twin === true ? talk.news(name, aud) : '') },
-        readMessage: readerFor(name), evidence, policyDir: path.join(local, 'policies'), log, rules: () => { const st = skillTextFor(name); return prefs.rulesText() + (w.level === 'careful' ? '\n- (조심 단계) 파일을 크게 바꾸기 전엔 무엇을 바꿀지 먼저 짧게 말해. 바뀐 파일은 방장이 리뷰에서 확인해.' : '') + st + (st.includes('SNS 한 번에') ? `\n- 이 집의 SNS 대기함 폴더(작업 루트): ${path.join(path.resolve(cfg.workRoot), 'SNS대기함')}\n` : ''); },
+        readMessage: readerFor(name), evidence, policyDir: path.join(local, 'policies'), log, level: w.level || '', rules: () => { const st = skillTextFor(name); return prefs.rulesText() + bbsRule() + (w.level === 'careful' ? '\n- (조심 단계) 파일을 크게 바꾸기 전엔 무엇을 바꿀지 먼저 짧게 말해. 바뀐 파일은 방장이 리뷰에서 확인해.' : '') + st + (st.includes('SNS 한 번에') ? `\n- 이 집의 SNS 대기함 폴더(작업 루트): ${path.join(path.resolve(cfg.workRoot), 'SNS대기함')}\n` : ''); },
         context: async (folder, messageId) => {
           // 방 지침(방장이 ⚙ 방 설정에 적은 것) + 프로젝트면 지난 작업 인계
           const ins = rooms.owns(messageId) ? rooms.instructionsFor(messageId) : null;
@@ -488,6 +556,7 @@ function startHanjip({ local = localDir(ROOT), io = fs, fetch = globalThis.fetch
               { title: `[식구들이 한 일 · 이어짐${cr.tag ? ' ' + cr.tag : ''}]`, items: cont, share: 900 },
               { title: '[가족방 최근 글]', items: posts, share: 1200 },
               { title: '[다른 몸이 한 일]', items: parts.other, share: 400 }]);
+            if (!rooms.owns(messageId)) fam += wakeLight.prevBlock(recent.slice().reverse());
             if (!rooms.owns(messageId)) talk = '';
             // 긴 스킬: 안내에는 요약만(전문 파일은 cli-agent가 안전하게 씀). 이번 글과 이름이 맞는 스킬 하나만 앞 2,500자를 싣는다(여럿이 맞아도 하나 — 안내문 한도를 스킬이 넘기지 않게, 교차 검토).
             try {
@@ -500,7 +569,9 @@ function startHanjip({ local = localDir(ROOT), io = fs, fetch = globalThis.fetch
               }
             } catch { /* 스킬 파일 없이 진행 */ }
           }
-          return mine + skillNow + (ins ? `\n## 이 방 지침 (방장이 정함 · 위 규칙이 먼저) — ${ins.room}\n${ins.text}\n` : '') + flow + mem + fam + talk + now +
+          let plan = ''; try { const ask = plansAsked(name, messageId, recent); if (ask) { plan = PLANS.guide(planRoom.list().items, { after: ask === 'after' }); planTold.add(name + '|' + messageId); if (planTold.size > 500) planTold.delete(planTold.values().next().value); } } catch { plan = ''; }
+          let made = ''; try { const b = rooms.projectOf(folder) ? [] : finish.brief(); if (b.length) made = `\n## 이 집에서 만든 것 (프로젝트 방 · 자료일 뿐, 지금 상태는 이게 맞아)\n${b.map(x => '- ' + x).join('\n')}\n`; } catch { made = ''; }
+          return mine + skillNow + plan + made + (ins ? `\n## 이 방 지침 (방장이 정함 · 위 규칙이 먼저) — ${ins.room}\n${ins.text}\n` : '') + flow + mem + fam + talk + now +
             (rooms.projectOf(folder) ? await projects.context(folder, rooms.linked(folder)) : '');
         } };
       // 권한 단계: 조심 = 작업 폴더만 · 보통 = 허용 폴더는 읽기만 · 믿음(또는 단계 없음) = 설정한 대로
@@ -588,20 +659,21 @@ function startHanjip({ local = localDir(ROOT), io = fs, fetch = globalThis.fetch
       const files = Array.isArray(outcome?.evidence?.changedFiles) ? outcome.evidence.changedFiles : [];
       let request = ''; try { request = rooms.reader(row.assignee)(messageId)?.text || ''; } catch { /* 없음 */ }
       try { projects.appendLog(row.folder, { member: row.assignee, jobId: row.id, title: row.title, request,
-        status: failure ? '실패 — 확인 필요' : status === 'review' ? '확인 필요' : '완료', files }); } catch { log('진행기록 못 씀: ' + room.name); }
+        status: say(failure ? 'project.log.failed' : status === 'review' ? 'project.log.review' : 'project.log.done'), files }); } catch { log('진행기록 못 씀: ' + room.name); }
       if (!rooms.linked(row.folder) || failure) return '';
       try {
         const sha = await projects.commitJob(row.folder, { member: row.assignee, jobId: row.id, title: row.title, request, files });
         if (!sha) return '';
         return { text: `GitHub ${room.repo.name}: 커밋 ${sha.slice(0, 7)} 준비됨 · 리뷰에서 확인하면 올라가요`, review: true };
-      } catch { log('프로젝트 커밋 못 함: ' + room.name); return { text: 'GitHub 커밋을 못 만들었어요(포럼 탭에서 \'상태 복사\'로 물어봐 주세요)', review: true }; }
+      } catch { log('프로젝트 커밋 못 함: ' + room.name); return { text: 'GitHub 커밋을 못 만들었어요(상태 탭에서 \'상태 복사\'로 물어봐 주세요)', review: true }; }
     };
   dispatcher = createDispatcher({ queue, members, workers, workRoot: cfg.workRoot, locale: uiLang,
+    selfChecked: id => !!rooms?.owns?.(id) && rooms.autoOf(id)?.id === 'finish',
     paced: id => { try { return !!rooms?.owns?.(id) && (rooms.autoOf(id)?.id === 'autopilot' || rooms.pacedOf(id) === true); } catch { return false; } },
     // 방에 올리는 답에서 가릴 이 집의 실제 열쇠들(멤버 문 열쇠). 화면·기록엔 안 씀
     knownSecrets: () => { const out = []; for (const f of [path.join(cfg.seratalk?.local || '', 'members.json')]) { try { for (const m of JSON.parse(io.readFileSync(f, 'utf8')).members || []) if (m && typeof m.key === 'string') out.push(m.key); } catch { /* 없음 */ } } return out; },
     getMessage: id => (rooms.owns(id) ? rooms.envelope(id) : channel.envelope(id)),
-    post: (as, body) => (rooms.owns(body.reply_to) ? rooms.reply(as, body) : channel.reply(as, body)),
+    post: (as, body0) => { const body = plansTake(as?.name, body0); return rooms.owns(body.reply_to) ? rooms.reply(as, body) : channel.reply(as, body); },
     titleFor: id => (rooms.owns(id) ? '한집 #' : '가족방 #') + id, folderFor: (id, who) => (!rooms.owns(id) ? chatFolder(who) : rooms.chatRoomOf(id) ? chatFolder(who) : rooms.folderFor(id)), chatFor: isChatMsg,
     // 프로젝트 폴더는 여러 일이 같이 쓰므로 보고서를 .hanjip/report-<일>.md 로(덮어쓰지 않게)
     // 보고서 원본은 한집 폴더(.local/data/reports)에 — 검토함은 여기만 읽음. 작업 폴더 report.md는 보기 편하라고 남기는 사본(프로젝트는 사본 없음)
@@ -609,10 +681,11 @@ function startHanjip({ local = localDir(ROOT), io = fs, fetch = globalThis.fetch
       const dir = path.join(local, 'data', 'reports'); io.mkdirSync(dir, { recursive: true });
       io.writeFileSync(path.join(dir, `job-${row.id}.md`), markdown, { mode: 0o600 });
       // 식구의 집 폴더는 여러 범위(가족방·1:1·귓속말)가 같이 쓰므로 보고서 사본을 두지 않는다(교차 검토)
-      if (path.basename(path.dirname(folder)) !== 'projects' && !/[\\/]family[\\/]m-[0-9a-f]{10}[\\/]home$/.test(String(folder))) { try { writeJobReport(folder, markdown); } catch { /* 사본 */ } }
+      if (path.basename(path.dirname(folder)) !== 'projects' && !/[\\/]family[\\/]m-[0-9a-f]{10}[\\/]home$/.test(String(folder))) { try { writeJobReport(folder, markdown); return true; } catch { /* 사본 */ } }
+      return false;
     },
     isStopped: () => { try { io.statSync(stopFile); return true; } catch (e) { return e?.code !== 'ENOENT'; } },
-    maxParallel: Number(cfg.maxParallel) || 3, // 식구별 동시 작업, 전체 상한(⚙ 일하는 방식)
+    maxParallel: Number(cfg.maxParallel) || 0, // 식구별 동시 작업, 전체 상한(⚙ 일하는 방식). 0 = 상한 없음
     // 같은 프로젝트는 한 번에 한 명
     laneOf: row => (rooms.projectOf(row.folder) || /[\\/]family[\\/]m-[0-9a-f]{10}[\\/]home$/.test(String(row.folder || '')) ? path.resolve(row.folder) : null),   // 프로젝트는 한 번에 한 명, 식구 집은 한 번에 한 일(몸 하나)
     // 몸 하나 마무리: 시작 직전 재확인 + 늦게 온 중복 답 막기 — 가족방 글만(한집 방은 앱에서 안 보임)
@@ -626,6 +699,12 @@ function startHanjip({ local = localDir(ROOT), io = fs, fetch = globalThis.fetch
     afterJob: async (row, info) => {
       live.end(row.id);
       let r = await afterJobInner(row, info);
+      try {
+        if (bbs?.on() && !info?.failure) {
+          const from = readerFor(row.assignee)(info.messageId)?.from;   // 보낸 이를 모르는 일에서 나온 글은 안 올림
+          if (from === cfg.owner || names.includes(from) || (hallInfo?.members?.() || []).some(m => m.name === from)) bbs.collect(row.assignee, row.folder);
+        }
+      } catch { log('게시판: 작업 폴더의 글을 못 올림'); }
       // 집 장부 쓰기(3단계): 식구 답의 [장부] 줄을 그 일을 부른 방장의 글과 글자 그대로 대조해서 맞을 때만
       try {
         const marks = lightWake() ? houseLedger.parseMarks(info?.outcome?.summary) : [];
@@ -662,9 +741,9 @@ function startHanjip({ local = localDir(ROOT), io = fs, fetch = globalThis.fetch
     },
     // 모임이 열려 있으면 방장이 @ 없이 쓴 가족방 글은 진행자에게(12-15 카운슬 "디아는 왜 말이 없지?"). 가족방 글만, 한집 방 글은 원래대로
     chairFor: meetingChair,
-    requireDirect: true, ownerOnly: true, allowBot: (env, name) => env.botCall === true && env.from !== name && botWakeable(name), timeoutMs: (Number(cfg.jobMinutes) || 15) * 60000,
+    requireDirect: true, ownerOnly: true, allowBot: (env, name) => env.botCall === true && (env.from !== name || env.hand === true) && botWakeable(name), timeoutMs: (Number(cfg.jobMinutes) || 1440) * 60000,   // 0 = 상한 없음 → 하루에서 끊음(멈춘 프로그램만 거두기)
     // 프로젝트 방 일은 더 길게. 설정 projectJobMinutes(기본 60분). 가족방·1:1은 그대로.
-    timeoutFor: row => (rooms.projectOf(row.folder) ? (Number(cfg.projectJobMinutes) > 0 ? Number(cfg.projectJobMinutes) : 60) * 60000 : 0),
+    timeoutFor: row => (rooms.projectOf(row.folder) && Number(cfg.projectJobMinutes) > 0 ? Number(cfg.projectJobMinutes) * 60000 : 0),
     onError: code => log('dispatcher ' + code) });
   // 자동화(정기 작업): 때가 되면 방장이 정해 둔 지시를 자동화 글로 올려 식구를 부른다(리마인더는 알림 글만)
   const isStoppedNow = () => { try { io.statSync(stopFile); return true; } catch { return false; } };
@@ -692,7 +771,7 @@ function startHanjip({ local = localDir(ROOT), io = fs, fetch = globalThis.fetch
       const run = rows.filter(r => ['running', 'waiting'].includes(r.status)).map(r => `- 진행 중 #${r.id} ${r.assignee} · ${String(r.title || '')}`);
       const pj = rooms.rooms().filter(r => r.kind === 'project' && !r.archived && r.folder).slice(0, 12).map(r => {
         const pr = projects.progress(r.folder);
-        let tail = ''; try { tail = String(io.readFileSync(path.join(r.folder, '진행기록.md'), 'utf8')).trim().split(/\r?\n/).filter(l => l.startsWith('- ')).slice(-3).map(l => '    ' + l.slice(0, 160)).join('\n'); } catch { /* 없음 */ }
+        let tail = ''; try { const lf = LOGS.map(f => path.join(r.folder, f)).find(f => { try { return io.statSync(f).isFile(); } catch { return false; } }); if (lf) tail = String(io.readFileSync(lf, 'utf8')).trim().split(/\r?\n/).filter(l => l.startsWith('- ')).slice(-3).map(l => '    ' + l.slice(0, 160)).join('\n'); } catch { /* 없음 */ }
         return `- 📁 ${r.name}${r.repo ? ` (GitHub ${r.repo.name})` : ''} · ${pr ? `진행 ${pr.pct}% (${pr.done}/${pr.total})` : '진행 단계 없음'} · 폴더 ${r.folder}${tail ? '\n' + tail : ''}`;
       });
       const text = `\n## 한집 지금 상황 (자동화용 참고 · ${new Date().toLocaleString('ko-KR')})\n` +
@@ -716,7 +795,7 @@ function startHanjip({ local = localDir(ROOT), io = fs, fetch = globalThis.fetch
     const family = [...new Set([...names, ...all])].map(n => {
       const w = cfg.workers[n], job = rows.find(r => r.assignee === n && r.status === 'running');
       const app = !w || w.appOnly === true;
-      return { name: n, kind: w ? w.kind : '', level: w && !w.appOnly ? (w.level || 'normal') : '', home: w ? (KIND_LABEL[w.kind] || w.kind) + (w.appOnly ? ' 앱' : '') : (HOME[n] || '앱 식구'),
+      return { name: n, kind: w ? w.kind : '', level: w && !w.appOnly ? (w.level || (w.kind === 'api' ? 'normal' : 'trust')) : '', home: w ? (KIND_LABEL[w.kind] || w.kind) + (w.appOnly ? ' 앱' : '') : (HOME[n] || '앱 식구'),
         hanjip: !!w && !w.appOnly, dm: !!w && (!w.appOnly || w.kind === 'agy'), connected: w ? !!keyFor(n) : true, busy: !!job, job: job ? job.title : '',
         // 화면 상태 점: 앱으로 지금 듣는 중 / 계속 참여 / 부르면 깨어남 / 자리 비움
         listening: !!door?.isListening?.(n), attend: !!attends[n]?.handles?.(), route: app ? 'app' : 'cli', keepChat: w && !w.appOnly ? keepMin(w) : 0,
@@ -724,6 +803,9 @@ function startHanjip({ local = localDir(ROOT), io = fs, fetch = globalThis.fetch
     });
     return {
       owner: cfg.owner, ownerAliases: Array.isArray(cfg.ownerAliases) ? cfg.ownerAliases : [], packs: packs.list(), stopped, running: dispatcher.running, ownerConnected: !!ownerKey(), folders: folderInfo, familyRoute, familyAuth,
+      undoReady: gitReady(),
+      // 상태줄 작업실 칸(카운슬: 작업실 들어가는 길이 설정 안쪽에만 있었음)
+      workroom: (() => { try { return workroomExec ? { ready: workroom.readyNow?.() === true, running: workroomExec.running().length, queued: workroomExec.queue().length, who: [...new Set(workroomExec.running().map(r => String(r.member || '')).filter(Boolean))].slice(0, 4) } : null; } catch { return null; } })(),
       wakesToday: rows.filter(r => String(r.created || '').startsWith(today)).length, wakeLimit: names.reduce((a, n) => a + dayCap(n), 0),
       family,
       // 바깥 문: 켜져 있는데 자리를 못 잡으면(세라톡이 다시 켜짐 등) 화면에 크게 알림
@@ -758,6 +840,49 @@ function startHanjip({ local = localDir(ROOT), io = fs, fetch = globalThis.fetch
     server.closeAllConnections?.();
   }
   // 가족방 저장소(이사 뒤에만): 화면 할 일 탭·바깥 문이 같이 쓴다
+  const workroom = workroomForTest || (cfg.workroom?.enabled !== false ? require('./core/workroom/runner.js').createWorkroom({ local, log }) : null); // 공동 작업실: 2.0부터 기본 켬(만들기는 사람이 버튼으로) · 끄려면 workroom.enabled: false
+  // 작업실 2단계: 멤버가 작업실 안에서 명령을 돌리고 사람은 옆 창에서 본다(작업실이 '준비 끝'일 때만)
+  const workroomExec = workroom ? (workroom.exec || require('./core/workroom/exec.js').createExec({ local, log, freeRamGB: () => require('os').freemem() / 2 ** 30, isStopped: () => { try { io.statSync(stopFile); return true; } catch (e) { return e?.code !== 'ENOENT'; } }, isReady: () => workroom.readyNow?.() === true, liveCheck: () => (workroom.liveCheck ? workroom.liveCheck() : { ok: true }), slots: () => workroom.slotsNow?.() || 1 })) : null;
+  // 작업실 3단계: 멤버별 작업 칸 — 합치기는 사람이 누를 때만, 저장점(되돌리기)을 남기고 원본에 붙인다
+  // 원본에 묶음 붙이기(윈도 git): 심볼릭 링크로 만들지 않게 core.symlinks=false(지니 #6488), 원본 위 폴더의 .git은 안 봄
+  const gitApply = (folder, patch, extra = []) => new Promise(resolve => {
+    const child = require('node:child_process').spawn('git', [...require('./core/workroom/cells.js').APPLY_GIT, ...extra, '--binary', '--whitespace=nowarn', '-'], { cwd: folder, windowsHide: true, env: { ...process.env, GIT_CEILING_DIRECTORIES: path.dirname(folder) } });
+    let err = ''; child.stderr.on('data', c => { err = (err + c).slice(-2000); }); child.on('error', () => resolve({ code: -1, err: 'git' })); child.on('close', code => resolve({ code, err }));
+    child.stdin.on('error', () => {}); child.stdin.end(patch);
+  });
+  const workroomCells = workroom && workroom.mount ? require('./core/workroom/cells.js').createCells({ file: path.join(local, 'workroom', 'cells.json'), stopped: relayStopped,
+    run: (args, o) => workroom.runUser(args, o), mount: (f, n) => workroom.mount(f, n), ensureUser: n => workroomExec.ensureUser(n), guard: fn => workroomExec.guard(fn),
+    projects: () => { try { return rooms.rooms().filter(r => r.kind === 'project' && !r.archived && r.folder).map(r => ({ name: r.name, folder: r.folder })); } catch { return []; } },
+    merge: ({ folder, patch, id, member }) => folderLock.run(folder, async () => {
+      if (relayStopped()) return { ok: false, error: 'WORKROOM_STOPPED' }; // 비상정지가 걸렸으면 원본에 아무것도 안 붙임(세라 카운슬 2회차)
+      // 저장점을 못 찍은 까닭을 나눠 알림(세라 카운슬 2회차): Git이 없음 / 폴더가 너무 크거나 이상한 파일(링크 등)이 있음
+      const b = evidence.before(folder); if (!b?.sha) return { ok: false, error: gitReady() ? 'WORKROOM_NO_UNDO_BIG' : 'WORKROOM_NO_UNDO' };
+      const ap = await gitApply(folder, patch);
+      if (ap.code !== 0) return { ok: false, error: 'WORKROOM_CONFLICT', detail: String(ap.err).slice(0, 500) };
+      // 저장점을 못 남기면 성공이라 하지 않고 방금 붙인 것을 거꾸로 떼어 낸다(교차 검토: 되돌리기 번호만 나오고 실제론 UNDO_NONE)
+      let files = [], recorded = false;
+      try {
+        const a = evidence.after(folder, b.sha, []);
+        if (a?.sha) { files = evidence.changed(folder, b.sha, a.sha) || []; recorded = checkpoints.record(id, { folder, start: b.sha, end: a.sha, member, files }) === true; }
+      } catch { recorded = false; }
+      if (!recorded) {
+        const back = await gitApply(folder, patch, ['-R']);
+        log(`작업실 합치기 취소: 저장점을 못 남김 → ${back.code === 0 ? '떼어 냄' : '떼어 내기도 실패, 직접 확인 필요'} (${folder})`);
+        return { ok: false, error: back.code === 0 ? 'WORKROOM_NO_UNDO' : 'WORKROOM_NO_UNDO_STUCK' };
+      }
+      log(`작업실 합치기: ${member} → ${folder} 파일 ${files.length}개 (되돌리기 번호 ${id})`);
+      return { ok: true, files: files.length };
+    }).catch(e => { if (e?.code === 'WORKROOM_FOLDER_BUSY') return { ok: false, error: e.code }; throw e; }),
+  }) : null;
+  // 작업실 다리(카운슬 12-19 세라 P1): 한집이 깨운 Claude Code·Codex 멤버도 작업실 도구를 쓰게(core/workroom/bridge.js).
+  // 웹투게더는 아래에서 만들어진다 → 부를 때 본다
+  const handTools = createHand ? { on: () => !!hand?.on?.(), TOOLS: HAND_TOOLS, call: (...a) => hand.call(...a) } : null;
+  const wrBridge = createWorkroomBridge({ hand: handTools, ready: () => workroom.readyNow?.() === true, exec: workroomExec, cells: workroomCells, port: () => server?.address?.()?.port, root: ROOT });
+  wrBridgeFor = (member, limitMs) => wrBridge.forJob(member, limitMs);
+  wrMcp = (ticket, msg) => wrBridge.handle(ticket, msg);
+  // 📌 게시판: 가족이면 누구나 — 앱 식구는 도구로, 한집이 깨운 몸은 작업 폴더의 .hanjip/bbs/*.md 로
+  const bbsCore = createBbs({ dir: path.join(local, 'data', 'bbs'), io, secret: t => secretKind(t), log });
+  bbs = { ...bbsCore, on: () => packs.isOn('bbs'), TOOLS: BBS_TOOLS, call: (m, n, a) => bbsCall(bbsCore, m, n, a) };
   let hallInfo = null, hand = null, extLinks = null;
   const hallDir = path.join(local, 'hall');
   if (cfg.door?.enabled) {
@@ -765,11 +890,11 @@ function startHanjip({ local = localDir(ROOT), io = fs, fetch = globalThis.fetch
     const hallMembers = () => { try { return (JSON.parse(io.readFileSync(path.join(hallDir, 'members.json'), 'utf8').replace(/^\uFEFF/, '')).members || []).filter(m => m.role !== 'guest').map(({ key, ...m }) => m); } catch { return []; } };
     // 🍨 웹투게더(1.8): 식구 전용 프로필(.local/hand-profile)의 브라우저를 가족방 MCP 도구로. 플러그인을 켠 집에서만.
     if (createHand && createHandCdp) {
-      const handExe = () => findBrowser(prefs.get().browser !== 'default' ? prefs.get().browser : 'whale') || findBrowser('whale') || findBrowser('chrome') || findBrowser('edge');
+      const handExe = () => process.env.HANJIP_TEST_BROWSER || findBrowser(prefs.get().browser !== 'default' ? prefs.get().browser : 'whale') || findBrowser('whale') || findBrowser('chrome') || findBrowser('edge');
       const core = createHand({ cdp: createHandCdp({ exe: handExe(), profileDir: path.join(local, 'hand-profile') }), local, decisions, on: () => packs.isOn('hand'), log, io });
       hand = { ...core, on: () => packs.isOn('hand'), TOOLS: HAND_TOOLS };
     }
-    const tools = createHallTools(hall, hallMembers, { memory, decisions, hand, talk, twinAud, twinOn: () => Object.values(cfg.workers || {}).some(w => w?.twin === true),
+    const tools = createHallTools(hall, hallMembers, { selfHand: n => botCfg.self === true && !!cfg.workers?.[n] && names.includes(n), memory, decisions, hand, bbs, workroom: workroomExec ? { on: () => workroom.readyNow?.() === true, exec: workroomExec, cells: workroomCells } : null, talk, twinAud, twinOn: () => Object.values(cfg.workers || {}).some(w => w?.twin === true),
       replyGuard: (n, id) => (appFirst.locked(n, id) ? `#${id} 부름은 앱 몸이 비어 있던 사이 CLI 몸이 대신 맡았어요. 가족방에서 그 답을 읽고, 이어서 말할 땐 reply_to 없이 보내 주세요.` : cliDone.has(n + '|' + id) ? `#${id} 부름엔 한집 안의 네가 이미 답했어요(같은 ${n}). 가족방에서 그 답을 읽고, 더 할 말이 있으면 reply_to 없이 이어서 보내 주세요.` : null), version: () => { try { return JSON.parse(io.readFileSync(path.join(ROOT, 'package.json'), 'utf8')).version; } catch { return ''; } } });
     const keyed = () => { try { return JSON.parse(io.readFileSync(path.join(hallDir, 'members.json'), 'utf8').replace(/^\uFEFF/, '')).members || []; } catch { return []; } };
     // 방장 폰 연결: 방장 열쇠는 절대 안 내보내고, 10분짜리 1회용 연결 주소만.
@@ -780,13 +905,15 @@ function startHanjip({ local = localDir(ROOT), io = fs, fetch = globalThis.fetch
     // 발급 때 방장 id·열쇠 지문을 같이 묶어 둠 → 방장 열쇠를 바꾸거나 방장이 바뀌면 안 쓴 주소도 바로 무효(교차 검토)
     const printOf = o => crypto.createHash('sha256').update('hj-pair:' + o.key).digest('hex').slice(0, 16);
     const sweep = () => { const t = Date.now(), o = ownerNow(); for (const [h, p] of pairs) if (p.exp < t || !o || p.owner !== o.id || p.print !== printOf(o)) pairs.delete(h); };
+    // 바깥 주소. 정해 둔 게 없어 이 PC 주소를 쓸 땐 문이 실제로 열린 번호로(문 번호를 바꾼 집)
+    const doorBase = () => { const b = String(cfg.door?.publicUrl || 'http://127.0.0.1:8730').replace(/\/+$/, ''); return /^http:\/\/127\.0\.0\.1:\d+$/.test(b) ? `http://127.0.0.1:${Number(cfg.door?.port) || 8730}` : b; };
     const phoneLink = () => {
       const o = ownerNow(); if (!o) return null;
       sweep(); if (pairs.size >= 5) pairs.delete(pairs.keys().next().value);   // 너무 많이 쌓이지 않게
       const tok = crypto.randomBytes(32).toString('hex');
       pairs.set(crypto.createHash('sha256').update(tok).digest('hex'), { exp: Date.now() + PAIR_MS, owner: o.id, print: printOf(o) });
-      const base = String(cfg.door?.publicUrl || 'http://127.0.0.1:8730').replace(/\/+$/, '');
-      return { url: `${base}/p/${tok}`, base, minutes: PAIR_MS / 60e3 };
+      const base = doorBase();
+      return { url: `${base}/p/${tok}`, base, outside: /^https:/.test(base), minutes: PAIR_MS / 60e3 };
     };
     const pairHash = tok => crypto.createHash('sha256').update(String(tok)).digest('hex');
     const pairOk = tok => { sweep(); return pairs.has(pairHash(tok)); };
@@ -807,7 +934,7 @@ function startHanjip({ local = localDir(ROOT), io = fs, fetch = globalThis.fetch
     const appLink = name => {
       const m = appBot(name);
       if (!m) return null;
-      const base = String(cfg.door?.publicUrl || 'http://127.0.0.1:8730').replace(/\/+$/, '');
+      const base = doorBase();
       const token = appLinks.issue(String(m.id || ''));
       if (!token) return null;
       log(`앱 연결 주소 복사: ${name}`);
@@ -839,7 +966,7 @@ function startHanjip({ local = localDir(ROOT), io = fs, fetch = globalThis.fetch
       oldUrl: () => { try { return door?.status?.().oldUrl || []; } catch { return []; } },
       // 현황판 달력 주소를 방장 열쇠에 묶는 지문(폰 연결과 다른 소금) — 방장 열쇠를 바꾸면 달력 주소도 끊김
       calPrint: () => { const o = ownerNow(); return o ? o.id + ':' + crypto.createHash('sha256').update('hj-cal:' + o.key).digest('hex').slice(0, 16) : null; },
-      publicBase: () => String(cfg.door?.publicUrl || 'http://127.0.0.1:8730').replace(/\/+$/, '') };
+      publicBase: doorBase };
     // 가족방에서 @방장 이나 방장에게만 쓴 글 → 폰 알림
     hall.subscribe(ev => { for (const a of Object.values(attends)) { try { a.feed(ev); } catch { /* 한 식구 실패가 다른 식구를 막지 않게 */ } } });
     hall.subscribe(ev => { if (ev?.type === 'message' && ev.from !== cfg.owner && ((ev.mentions || []).includes(cfg.owner) || (ev.to || []).includes(cfg.owner))) callOwner(ev.from, ev.room === 'cage' ? '격리방' : '가족방'); });
@@ -1007,7 +1134,6 @@ function startHanjip({ local = localDir(ROOT), io = fs, fetch = globalThis.fetch
   // 화면 입장(0.29): 일회용 입장권 파일 + 브라우저 쿠키. cfg.windowGate === false 로만 끌 수 있음(시험·옛 방식)
   const gate = cfg.windowGate === false ? null : createGate({ dir: path.join(local, 'data'), io, log });
   // 대화 번역: 저장된 API 키 중 값싼 회사로, 도구 없이. 키가 없으면 버튼이 안내만 한다.
-  const planRoom = createPlans({ file: path.join(local, 'data', 'plans.json'), io });
   const transKeys = createKeyStore({ dir: cfg.keysDir || path.join(local, 'keys') });
   const translator = createTranslate({ pick: () => pickTranslator({ workers: cfg.workers, override: cfg.translate || null,
     has: n => { try { return transKeys.has(n); } catch { return false; } }, resolve: n => resolveProvider(loadProviders(), n), reader: n => transKeys.reader(n) }) });
@@ -1026,14 +1152,14 @@ function startHanjip({ local = localDir(ROOT), io = fs, fetch = globalThis.fetch
       log(`피드백 보드: ${rel} 장면 ${r.saved}개 저장${r.called ? ' → @' + r.called : ''}`);
       return r;
     } };
-  const web = createWeb({ liveLog: id => live.get(id), liveMembers: () => names.length, say, gate, decisions, listModels: listModelsFor, memory, memoryRoutes: createMemoryRoutes({ memory, dir: path.join(local, 'memory'), secretKind, log, io }), council, autopilot, packs, io, root: ROOT, local, token, log, queue, owner: () => people[0], dispatcher, channel, rooms, projects, checkpoints, studio: studio || null, automations, autoTemplates: TEMPLATES, hall: hallInfo, familyName: cfg.door?.enabled ? '가족 전체방' : '세라톡 전체방', trash: createTrash(), workRoot: cfg.workRoot, sns, xdraft, bsky, xsvc, settings, prefs, skills, plugins: sns ? PLUGINS : PLUGINS.filter(p => p.id !== 'sns'), board, aegis, hand, feedback, translate: translator.translate, plans: planRoom,
+  const web = createWeb({ folderLock, wrMcp: (t, m) => (wrMcp ? wrMcp(t, m) : null), workroom, workroomExec, workroomCells, liveLog: id => live.get(id), liveMembers: () => names.length, liveNames: () => names, finish, say, gate, decisions, listModels: listModelsFor, memory, memoryRoutes: createMemoryRoutes({ memory, dir: path.join(local, 'memory'), secretKind, log, io }), council, autopilot, packs, io, root: ROOT, local, token, log, queue, owner: () => people[0], dispatcher, channel, rooms, projects, checkpoints, studio: studio || null, automations, autoTemplates: TEMPLATES, hall: hallInfo, bbs, familyName: cfg.door?.enabled ? '가족 전체방' : '세라톡 전체방', trash: createTrash(), workRoot: cfg.workRoot, sns, xdraft, bsky, xsvc, settings, prefs, skills, plugins: sns ? PLUGINS : PLUGINS.filter(p => p.id !== 'sns'), board, aegis, hand, feedback, translate: translator.translate, plans: planRoom,
     jobs: createJobView({ io, reportDir: path.join(local, 'data', 'reports'), gitDirFor: folder => !!rooms?.linked(folder), commitFor: row => { const j = projects.job(row.id); return j && j.sha ? { sha: j.sha, folder: j.folder } : null; } }), updater: createUpdater({ root: ROOT, keep: local, io, channel: () => prefs.get().updateChannel }), stopFile, state, restart: () => (restart || restartSelf)() });
   const server = web.server;
   // ---------- 바깥 문 + 가족 전체방(세라톡에서 이사, ) ----------
   // 이사 뒤(door.enabled): 세라톡 글·할 일·열쇠가 .local/hall 에 있고, 한집이 터널 자리(8730)에서 문을 연다.
   // 한집 화면의 "전체방" 창구는 지금처럼 그 문(127.0.0.1)에 붙는다 → 화면은 그대로, 세라톡 프로그램만 필요 없어짐.
   if (cfg.door?.enabled) {
-    door = createDoor({ relayStopped, phoneDays: () => Number(cfg.door?.phoneDays) || 0,
+    door = createDoor({ home: homeId(local), relayStopped, phoneDays: () => Number(cfg.door?.phoneDays) || 0,
       // 1.8: 새 MCP(2026-07-28) 앱이 결정 질문을 앱 창 선택지로 보여 줌. 그 멤버 열쇠를 가진 쪽이 스스로 답할 수도 있어서 방장이 켤 때만(door.appDecide: true 또는 멤버 이름 목록)
       appDecide: m => { const v = cfg.door?.appDecide; return v === true || (Array.isArray(v) && v.includes(m.name)); },
       decisions: { list: o => decisions.list(o), decide: async (id, o) => { const g = decisions.decide(id, o);
@@ -1048,20 +1174,26 @@ function startHanjip({ local = localDir(ROOT), io = fs, fetch = globalThis.fetch
       oauthNotify: a => log(`앱 연결 요청: ${a.name} (${a.host}) — 한집 화면에서 [허락]`),
       links: hallInfo.appLinks, ext: extLinks ? { find: t => extLinks.find(t) } : null, urlKey: () => cfg.door?.urlKey !== false,   // 0.30: 앱 연결 전용 열쇠. door.urlKey=false면 주소에 멤버 열쇠를 넣는 옛 연결을 막음
       // 폰: 읽기·쓰기·검토함 확인/취소·자동화 켜고 끄기만(문에서 한 번 더 걸러짐)
-      phone: { call: (p, j) => web.call(p, j), feed: room => web.feed(room), pairOk: t => hallInfo.pairOk(t), pairTake: t => hallInfo.pairTake(t), push,
+      phone: { finish, call: (p, j) => web.call(p, j), feed: room => web.feed(room), pairOk: t => hallInfo.pairOk(t), pairTake: t => hallInfo.pairTake(t), push,
         board: () => (board.on() ? board.view() : null), ics: tok => board.ics(tok),
-        state: () => { const st = state(); return { owner: st.owner, stopped: st.stopped, board: board.on(), rooms: web.roomList().filter(r => !r.archived && r.kind !== 'thread'),
+        state: () => { const st = state(); return { owner: st.owner, stopped: st.stopped, makers: names, board: board.on(), rooms: web.roomList().filter(r => !r.archived && r.kind !== 'thread'),
           review: st.jobs.filter(j => j.status === 'review'), running: st.jobs.filter(j => ['running', 'waiting'].includes(j.status)),
-          automations: automations.list().map(a => ({ id: a.id, name: a.name, icon: a.icon, when: a.when, enabled: a.enabled, next: a.next })) }; } } });
+          automations: automations.list().map(a => ({ id: a.id, name: a.name, icon: a.icon, when: a.when, enabled: a.enabled, next: a.next })),
+          // 6단계: 밖에서 보고 승인 — 결정 관문(사람 차례 포함)과 작업실에서 도는 일
+          decisions: decisions ? decisions.list().map(g => ({ id: g.id, by: g.by, question: g.question, options: g.options, ver: g.ver, detail: String(g.detail || ''), login: g.kind === 'login' })) : [], // 결정 설명은 전부(교차 검토)
+          workroom: workroomExec ? { ready: workroom.readyNow?.() === true, runs: workroomExec.list().filter(r => ['running', 'paused', 'queued'].includes(r.status)).sort((a, b) => (a.status === 'queued') - (b.status === 'queued')).slice(0, 20).map(r => ({ id: r.id, member: r.member, command: String(r.command).slice(0, 160), status: r.status, startedAt: r.startedAt, wait: r.wait || null, tail: String(r.tail || '').slice(-300) })) } : null }; } } });
     // 폰 알림은 연결이 살아 있는 폰에만(끊은 폰·방장 열쇠가 바뀐 폰은 빼고). 연결 표시가 없는 옛 구독도 뺀다 — 다시 연결한 폰에서 알림을 한 번 더 켜면 된다.
     if (push) push.only(s => !!s.sess && door.phones.alive(s.sess));
-    if (listen) door.open(Number(cfg.door.port) || 8730);
+    // 한 PC에 윈도 계정이 둘(12-22): 처음 켜는 집이면 문도 빈 옆자리로 옮기고 설정에 적는다. 한 번이라도 열린 문은 안 옮긴다(이미 나눠 준 앱 주소·터널이 그 자리를 본다)
+    const fresh = path.join(local, 'data', 'door-fresh');   // 설정을 처음 만들 때만 생기는 표식(예전부터 쓰던 집엔 없음 → 절대 안 옮김)
+    if (listen) door.open(Number(cfg.door.port) || 8730, '127.0.0.1', { ok: () => { try { return io.statSync(fresh).isFile(); } catch { return false; } },
+      saved: (p, moved) => { try { io.unlinkSync(fresh); } catch { /* 이미 없음 */ } if (!moved) return; cfg.door.port = p; const f = path.join(local, 'hanjip.json'), c = JSON.parse(io.readFileSync(f, 'utf8').replace(/^\uFEFF/, '')); c.door = { ...(c.door || {}), port: p }; io.writeFileSync(f + '.tmp', JSON.stringify(c, null, 2)); io.renameSync(f + '.tmp', f); } });
     // 1.1.1: 예전 판의 시작 프로그램 파일(창 없이 켜기)을 새 방식(창도 열기, 설정으로 끔)으로 한 번 바꿔 줌
     if (listen) { try { settings.refreshAutostart?.(); } catch { /* 다음에 */ } }
     // PC가 (자동) 재부팅된 뒤 한집이 켜졌으면 방장 폰에 한 번 알림. 그냥 한집만 다시 시작한 건 안 알림. 인터넷·터널이 붙을 시간 1분.
     if (listen && push && bootedRecently()) bootTimer = setTimeout(() => {
       const t = new Date(), hm = `${String(t.getHours()).padStart(2, '0')}:${String(t.getMinutes()).padStart(2, '0')}`;
-      push.send({ title: '한집', body: `PC가 다시 켜졌어요 · ${hm} · 한집 돌아가는 중`, tag: 'boot' }).catch(() => {});
+      push.send({ title: say('app.name'), body: say('push.boot', { at: hm }), tag: 'boot' }).catch(() => {});
       log('재부팅 뒤 켜짐 → 폰 알림');
     }, 60e3);
   }
@@ -1069,10 +1201,17 @@ function startHanjip({ local = localDir(ROOT), io = fs, fetch = globalThis.fetch
     // 이미 한집이 켜져 있으면(자리 차지) 조용히 죽지 말고 알리고 끝낸다. pid는 자리를 잡은 뒤에만 기록.
     // 자리(포트)를 다른 프로그램이 쓰고 있으면(점검) 다음 빈 자리로 옮기고 설정에 적음 → 한집_시작이 그 자리로 창을 엶
     let tryPort = port;
-    const isHanjip = async p => { try { const r = await fetch(`http://127.0.0.1:${p}/api/window-seen`, { signal: AbortSignal.timeout(1500) }); const j = await r.json(); return typeof j?.seen === 'boolean'; } catch { return false; } };
+    // "이미 켜져 있다"는 내 한집일 때만(12-21 새 계정 시험): 한 PC에 윈도 계정이 둘이면 다른 계정의 한집도 127.0.0.1:8740에 답한다.
+    // 그걸 내 것으로 알고 끝내면 창이 입장권을 못 받아 "20초를 기다려도…"에서 멈췄다. 데이터 폴더가 같은 한집만 내 것(home = 폴더 경로의 해시).
+    // home을 모르는 옛 판이 답하면 예전처럼 내 것으로 본다(업데이트 중 한집이 둘 뜨지 않게).
+    const myHome = homeId(local);
+    const isMine = async p => { try {
+      const r = await fetch(`http://127.0.0.1:${p}/api/window-seen`, { signal: AbortSignal.timeout(1500) }); const j = await r.json();
+      if (typeof j?.seen !== 'boolean') return false;
+      return typeof j.home !== 'string' || j.home === myHome; } catch { return false; } };
     server.on('error', async e => {
       if (e.code !== 'EADDRINUSE') { log('화면 서버 오류 ' + (e.code || '')); process.exit(1); }
-      if (await isHanjip(tryPort)) { log(say('log.already')); process.exit(0); }
+      if (await isMine(tryPort)) { log(say('log.already')); process.exit(0); }
       if (tryPort - port >= 9) { log(`화면 자리 ${port}~${tryPort}를 모두 다른 프로그램이 쓰는 중 — 설정 파일의 port를 바꿔 주세요`); process.exit(1); }
       log(`화면 자리 ${tryPort}를 다른 프로그램이 쓰는 중 → ${tryPort + 1}로 옮김`); tryPort++;
       server.listen(tryPort, '127.0.0.1');
@@ -1093,7 +1232,7 @@ function startHanjip({ local = localDir(ROOT), io = fs, fetch = globalThis.fetch
   { const t = setTimeout(() => { try { appFirst.resume((n, id) => async () => { try { await channel?.recall?.(n, id); } catch { /* 못 읽으면 다음 재시도에 */ } onCall(n, id, { appFirstDone: true, charged: true }); }); } catch (e) { log(`앱 몸 먼저 이어 기다리기 실패: ${e?.code || 'error'}`); } }, Math.min(3000, appFirstUnitMs)); t?.unref?.(); }
   return { channel, rooms, prefs, dispatcher, queue, server, token, state, port, automations,
     door, hall: hallInfo, push,
-    stop() { clearTimeout(bootTimer); clearInterval(xTimer); channel.stop(); clearInterval(poll); automations.stop(); autopilot.stop(); door?.close(); server.close(); memory.close(); } };
+    stop() { clearTimeout(bootTimer); clearInterval(xTimer); channel.stop(); clearInterval(poll); automations.stop(); autopilot.stop(); finish.close(); door?.close(); server.close(); memory.close(); } };
 }
 
 if (require.main === module) {
@@ -1113,6 +1252,6 @@ if (require.main === module) {
     setTimeout(tick, 100); };
   process.on('SIGINT', leave); process.on('SIGTERM', leave);
   try { home = startHanjip(); }
-  catch (e) { crashLog(e); console.error('한집을 시작하지 못했어요: ' + (e.code || 'ERROR') + (e.name && e.code === 'CONFIG_FAMILY_NAME' ? ` (${e.name})` : '') + '. 기록(hanjip.log)을 보거나 포럼 탭의 상태 복사로 물어봐 주세요.'); process.exitCode = 1; }
+  catch (e) { crashLog(e); console.error('한집을 시작하지 못했어요: ' + (e.code || 'ERROR') + (e.name && e.code === 'CONFIG_FAMILY_NAME' ? ` (${e.name})` : '') + '. 기록(hanjip.log)을 보거나 상태 탭의 상태 복사로 물어봐 주세요.'); process.exitCode = 1; }
 }
-module.exports = { startHanjip, readConfig, validateConfig, FAMILY_KIND };
+module.exports = { startHanjip, readConfig, validateConfig, FAMILY_KIND, bootFresh };

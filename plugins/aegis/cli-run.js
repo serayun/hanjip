@@ -61,6 +61,7 @@ function createCliRun({ kind, exe, env = process.env, spawn = nodeSpawn, io = fs
         signal?.addEventListener?.('abort', abort, { once: true });
         timer = setTimeout(() => { killTree(child, { platform, env }); finish({ code: 'AEGIS_CLI_TIMEOUT' }); }, timeoutMs);
         child.on('error', () => finish({ code: 'AEGIS_CLI_START' }));
+        child.stdout.setEncoding?.('utf8');   // 조각 경계에 걸린 한글이 깨지지 않게(#106)
         child.stdout.on('data', c => { if (out.length < OUT_MAX) out += c; });
         child.stderr?.on('data', () => {});
         child.on('close', exitCode => finish({ exitCode, out }));

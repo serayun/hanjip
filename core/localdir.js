@@ -15,4 +15,9 @@ function localDir(root, { env = process.env, exists = fs.existsSync } = {}) {
   return path.join(home, 'HanjipData');
 }
 
-module.exports = { localDir };
+// 데이터 폴더의 짧은 이름표(경로 해시, 12-21): 같은 PC 다른 윈도 계정의 한집과 구별할 때만 쓴다. 경로 자체는 안 내보냄
+function homeId(dir) {
+  return require('node:crypto').createHash('sha256').update('hanjip-home:' + path.resolve(String(dir)).toLowerCase()).digest('hex').slice(0, 16);
+}
+
+module.exports = { localDir, homeId };

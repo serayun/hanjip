@@ -67,6 +67,8 @@ test('결과 글: 줄마다 확정/수정(+적은 내용), 수정이 있으면 �
   assert.ok(!allOk.includes('🧭')); assert.equal(F.asks(allOk), false);
   assert.equal(F.asks(F.report(trap, [{ v: 'fix', note: '🧭 흐름 확인 요청' }], '디아')), true, '수정을 고르면 마지막 줄이 요청');
   assert.equal(F.asks('🧭 흐름 확인 요청: @디아 게임 흐름 그려 줘'), true);
+  for (const l of ['en', 'ja', 'zh', 'es']) { assert.equal(F.asks(F.mark(l) + ': @Claude x'), true, l); const r = F.report(trap, [{ v: 'fix', note: 'x' }], 'Claude', l); assert.equal(F.asks(r), true, l); assert.doesNotMatch(r.replace(/「[^」]*」/g, ''), /[가-힣]/, l); }
+  assert.equal(F.asks('I said "🧭 Flow check request" before'), false);
   assert.equal(F.asks('@디아 아까 「🧭 흐름 확인 요청」이라고 했잖아'), false, '글 중간·인용 안의 표시는 요청이 아님');
 });
 

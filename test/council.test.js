@@ -268,3 +268,18 @@ test('1.8 읽기 전용 회의(기본 켬)와 AI 없는 요약표', () => {
   const h2 = harness(); h2.c.start({ roomId: 'r8', question: '고쳐 줘', members: ['디아', '세라'], readOnly: false });
   assert.equal(h2.last().readOnly, false);
 });
+
+test('카운슬: 긴 답도 다음 단계로 넉넉히 넘긴다(셋이 4천 자 넘어도 잘리지 않음), 방 글 한도 안', () => {
+  const h = harness(), L = ['디아', '세라', '리나'], body = n => n + ' ' + 'x'.repeat(4300) + ' 끝' + n;
+  h.c.start({ roomId: 'r', question: 'q'.repeat(2000), constraints: 'c'.repeat(1000), members: L, chair: '디아' });
+  for (const step of [2, 3]) { const id = h.last().id; for (const n of L) h.c.onReply({ roomId: 'r', from: n, replyTo: id, text: body(n) });
+    assert.match(h.last().text, new RegExp(`카운슬 ${step}/3`)); for (const n of L) assert.ok(h.last().text.includes('끝' + n), `${step}단계에서 ${n} 답이 잘림`); assert.ok(h.last().text.length < 34000); }
+});
+
+test('카운슬: 한국어가 아닌 질문이면 세 단계 모두 표시 말까지 그 언어로 쓰라고 부탁, 한국어 질문엔 안 붙임', () => {
+  const h = harness();
+  h.c.start({ roomId: 'r', question: 'Zoo or beach?', members: ['디아', '세라'] });
+  for (let i = 0; i < 2; i++) { assert.match(h.last().text, /No Korean words/); const id = h.last().id; for (const n of ['디아', '세라']) h.c.onReply({ roomId: 'r', from: n, replyTo: id, text: 'A' }); }
+  assert.match(h.last().text, /3\/3[\s\S]*No Korean words/);
+  h.c.start({ roomId: 'k', question: '동물원 갈까?', members: ['디아', '세라'] }); assert.doesNotMatch(h.last().text, /No Korean words/);
+});

@@ -2,9 +2,10 @@
 // API 일꾼 한 번 일의 한도. 돈의 진짜 상한은 각 회사 콘솔에 방장이 건 값이다(22:55 "제한 걸지마").
 // 여기 값은 한 번 일이 끝없이 도는 것만 막는 마지막 안전줄 — 보통 일은 여기 닿지 않게 넉넉히(방장 23:28 "멈춰 버리는데").
 // 일 하나의 시간은 설정의 jobMinutes(기본 15분)가 먼저 끊으므로 그보다 짧게. 방장이 workers.<이름>.limits로 바꾼다.
-const DEFAULTS = Object.freeze({ steps: 40, milliseconds: 840000, tokens: 1000000, outputTokens: 16000, bytes: 4194304 });
-const DEFAULT_MAX_COST = 20; // 실제로 쓴 토큰 × 가장 비싼 값으로 센 어림 상한(달러). workers.<이름>.maxCost로 바꿈
-const MAX = Object.freeze({ steps: 200, milliseconds: 3600000, tokens: 5000000, outputTokens: 128000, bytes: 16777216 });
+// "다 풀어": 기본을 최대값으로. 돈의 상한은 회사 콘솔에서.
+const DEFAULTS = Object.freeze({ steps: 200, milliseconds: 86400000, tokens: 50000000, outputTokens: 128000, bytes: 16777216 });
+const DEFAULT_MAX_COST = 1e9; // 사실상 상한 없음 // 실제로 쓴 토큰 × 가장 비싼 값으로 센 어림 상한(달러). workers.<이름>.maxCost로 바꿈
+const MAX = Object.freeze({ steps: 1000, milliseconds: 86400000, tokens: 50000000, outputTokens: 128000, bytes: 16777216 });
 
 function apiLimits(w = {}) {
   const out = { ...DEFAULTS };

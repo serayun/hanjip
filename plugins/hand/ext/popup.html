@@ -1,0 +1,33 @@
+<!doctype html><html lang="ko"><head><meta charset="utf-8"><title>한집</title>
+<style>
+:root{--bg:#f6f4ef;--ink:#1f2421;--muted:#6b706c;--line:#d9d5cc;--accent:#2f6f5e;--soft:#ecebe5}
+@media (prefers-color-scheme:dark){:root{--bg:#1b1e1c;--ink:#e8e6e1;--muted:#9a9f9a;--line:#343a36;--accent:#6fb8a2;--soft:#262a27}}
+body{margin:0;width:360px;font:14px/1.5 system-ui,"Malgun Gothic",sans-serif;background:var(--bg);color:var(--ink)}
+header{display:flex;gap:4px;padding:8px;border-bottom:1px solid var(--line)}
+header button{flex:1;border:0;border-radius:8px;padding:6px;background:transparent;color:var(--ink);cursor:pointer}
+header button[aria-selected=true]{background:var(--soft);font-weight:600}
+main{padding:10px}textarea{width:100%;box-sizing:border-box;min-height:84px;border:1px solid var(--line);border-radius:8px;padding:8px;background:transparent;color:var(--ink);font:inherit}
+.chips{display:flex;gap:4px;flex-wrap:wrap;margin:6px 0}.chips button{border:1px solid var(--line);border-radius:999px;padding:2px 10px;background:transparent;color:var(--ink);cursor:pointer}
+label{display:flex;gap:6px;align-items:center;margin:4px 0;color:var(--muted)}
+.go{width:100%;border:0;border-radius:8px;padding:9px;background:var(--accent);color:#fff;font-weight:600;cursor:pointer;margin-top:6px}
+pre{white-space:pre-wrap;word-break:break-word;margin:0;font:12.5px/1.5 system-ui,"Malgun Gothic",sans-serif;max-height:420px;overflow:auto}
+#msg{color:var(--muted);min-height:1.5em;margin-top:6px}.pg{color:var(--muted);font-size:12px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+a{color:var(--accent)}
+</style></head><body>
+<header role="tablist"><button role="tab" data-t="send" aria-selected="true">보내기</button><button role="tab" data-t="recent" aria-selected="false">가족방</button><button role="tab" data-t="todo" aria-selected="false">할 일</button><button id="opt" title="설정">⚙</button></header>
+<main>
+  <section id="send">
+    <div class="pg" id="pg"></div>
+    <div class="chips" id="chips"></div>
+    <label class="sr" for="txt" hidden>보낼 말</label>
+    <textarea id="txt" placeholder="@디아 이거 어때?"></textarea>
+    <label><input type="checkbox" id="withPage" checked> 이 페이지 주소 같이</label>
+    <label><input type="checkbox" id="withSel" checked> 고른 글 같이 <span id="selN"></span></label>
+    <button class="go" id="go">가족방으로 보내기</button>
+  </section>
+  <section id="recent" hidden><pre id="recentOut">불러오는 중…</pre></section>
+  <section id="todo" hidden><pre id="todoOut">불러오는 중…</pre></section>
+  <div id="msg" role="status"></div>
+</main>
+<script src="common.js"></script><script src="popup.js"></script>
+</body></html>

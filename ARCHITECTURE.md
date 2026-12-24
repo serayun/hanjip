@@ -29,9 +29,13 @@ AI desktop apps ──(MCP, 127.0.0.1:8730, member key)──▶ door.js ─┤
 | `core/workers/` | Start the official command-line programs with a fixed set of allowed tools and a work folder. API-key members go through `core/providers/`. |
 | `core/projects.js` | Project rooms: clone a GitHub repository, commit each job's files, push only after you approve. Commits are built from an isolated index so nothing unrelated slips in. |
 | `core/autopilot.js` | Works through `PLAN.md` line by line: owner → a different member reviews → next line. |
+| `core/finish.js`, `core/page-check.js`, `ui/finish-ui.js` | **Make it, start to finish.** Maker builds → Hanjip opens the page in a hidden browser with a throwaway profile → another member lists what to check → Hanjip presses the buttons → failures go back to the maker (up to 4 times). "Done" is only written for what Hanjip saw itself. |
+| `core/reply-kind.js` | Tells a member's answer from a notice Hanjip wrote (limit, sign-in, stopped). Shared by autopilot and finish. |
+| `core/cdp.js` | The one connection to a browser's remote-control protocol. Used by the web-together plugin, the SNS plugin and page-check. Rules about *which* browser and *what* may be pressed stay with the caller. |
 | `core/checkpoints.js`, `core/trash.js` | Snapshot before and after each job, per-job undo, Recycle Bin instead of delete. |
 | `core/update.js` | ZIP installs: the release list, GitHub and the downloaded file must agree on SHA-256 and size, and the app files it replaces are copied to `backup/` in the data folder first. Git installs: fast-forward only to the commit the release list names for that tag. Stable or beta channel; both are verified the same way. |
 | `core/result-block.js` | Reads the `Result: success/partial/failed · files changed: N` line members must end work with; failed, partial or a file-count mismatch sends the job to review. |
+| `core/workroom/` | The shared workroom (2.0). `room.js` builds the WSL commands and fence scripts (no admin for members, no Windows drives, no interop, an nftables rule set that blocks the Windows side, ten checks) and reads backups before importing them; `runner.js` creates, rechecks, backs up, deletes (only after a backup that would restore) and restores the room; `exec.js` runs member commands as one Linux user per member with output masking, the delete lock and the GPU line; `cells.js` keeps each member's copy of a project and turns its changes into a patch that only a person's Merge applies (with a checkpoint). |
 | `core/gates.js` | Decision gates: a member asks the owner with 2–5 options; the choice is recorded with time and a version fingerprint and posted back to the member. Locked actions stay locked. |
 | `core/app-connect.js` | Connect apps on the same PC without a tunnel: a `.mcpb` installer for Claude desktop (tiny stdio↔HTTP bridge), VS Code/Cursor install links, one-line commands for Claude Code, Gemini CLI and Codex. |
 | `core/transfer.js` | Settings export/import: look, rules, limits and member tones in one file. Never keys, folder paths or chats. |
@@ -44,7 +48,7 @@ AI desktop apps ──(MCP, 127.0.0.1:8730, member key)──▶ door.js ─┤
 
 ## Rules the code keeps
 
-1. **People decide money, publishing and deleting.** Those actions always stop and wait, and a member can't turn that off.
+1. **People decide money and deleting.** Web Together stops before a payment or delete button it recognizes, and a member can't turn that off. Commands on the PC are open only to members the owner set to Trusted; those run with the owner's permissions and are not checked.
 2. **Nothing leaves the PC unless you send it.** Both servers listen on `127.0.0.1`. There is no Hanjip account and no tracking code.
 3. **What you approved is what gets done.** Approvals are tied to the exact content you saw: a commit SHA for pushes, a version fingerprint for decisions. If anything changes in between, Hanjip stops and asks again.
 4. **Secrets stay in the key store.** Not in config files, logs, error messages or API responses. Errors are short codes.

@@ -12,6 +12,7 @@ const fs = require('node:fs');
 const path = require('node:path');
 const crypto = require('node:crypto');
 const { mentions } = require('./seratalk');
+const { pickRecent } = require('../shared/recent');
 
 const LOCAL_BASE = 1_000_000_000;
 const ROOM_ID = /^[a-z0-9]{6,24}$/;
@@ -132,13 +133,7 @@ function createLocalChannel({ dir, owner, workers, workRoot, onCall = () => {}, 
     const lv = MEMORY[room(roomId)?.memory] || MEMORY.light;
     const { count = lv.count, chars = lv.chars } = opts;
     const list = messages(roomId), at = list.findIndex(m => m.id === msgId); if (at < 0) return [];
-    const out = []; let total = 0;
-    for (let i = at - 1; i >= 0 && out.length < count; i--) {
-      const m = list[i], text = String(m.text || '').slice(0, 500);
-      if (total + text.length > chars) break;
-      out.unshift({ from: m.from, role: m.role, at: m.at, text }); total += text.length;
-    }
-    return out;
+    return pickRecent(list.slice(0, at).reverse(), { count, chars }).map(m => ({ from: m.from, role: m.role, at: m.at, text: m.text }));
   }
   // GitHub 없이 만든 프로젝트를 나중에 연결: 연결 중 표시만(실제 연결은 호출하는 쪽)
   function startLink(id, repo) {
@@ -178,21 +173,21 @@ function createLocalChannel({ dir, owner, workers, workRoot, onCall = () => {}, 
   }
 
   // 방장 글 쓰기(한집 화면). 부름이면 onCall(식구, 글 번호).
-  function say(roomId, text, { files = [], replyTo, auto = null, call = null, fresh = false, paced = false, readOnly = false } = {}) {
+  function say(roomId, text, { files = [], replyTo, auto = null, call = null, fresh = false, paced = false, readOnly = false, long = false } = {}) {
     const r = room(roomId);
     if (!r || r.archived) throw fail('ROOM_MISSING');
     const pr = projectRoom(r);
     if (r.kind === 'thread' && (!pr || pr.archived)) throw fail('ROOM_MISSING');
     if (pr?.repo && pr.link !== 'linked') throw fail('ROOM_LINKING'); // GitHub 받는 중·실패면 일 안 시킴 // GitHub 받는 중·실패면 일 안 시킴
     text = String(text || '').trim();
-    if ((!text && !files.length) || text.length > 8000) throw fail('TEXT');
+    if ((!text && !files.length) || text.length > (long ? 34000 : 8000)) throw fail('TEXT');   // long: 한집이 카운슬에서 답들을 다음 단계로 넘길 때만
     const id = meta.next++; save();
     index.set(id, roomId); // 첨부 폴더 계산용(먼저)
     const attached = saveFiles(id, files);
     const names = workers();
     // 1:1은 늘 그 식구, 그 밖엔 @이름 — @이 없고 식구 글에 ↩답장이면 그 식구
     const replyFrom = Number.isSafeInteger(replyTo) && index.get(replyTo) === roomId ? messages(roomId).find(x => x.id === replyTo) : null;
-    const tagged = mentions(text, names);
+    const tagged = mentions(text, names, { everyone: true }); // 이 길로 오는 글은 늘 방장 글 — @모두면 모든 멤버
     // call: 부를 식구를 정해서 넘김(카운슬 — 글 안에 인용된 @이름이 부름이 되지 않게, 교차 검토)
     const called = Array.isArray(call) ? call.filter(n => names.includes(n))
       : r.kind === 'dm' ? [r.with] : tagged.length ? tagged : replyFrom?.role === 'bot' && names.includes(replyFrom.from) ? [replyFrom.from] : [];

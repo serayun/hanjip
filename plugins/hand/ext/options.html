@@ -1,0 +1,9 @@
+<!doctype html><html lang="ko"><head><meta charset="utf-8"><title>한집으로 보내기 · 설정</title>
+<style>body{font:15px/1.6 system-ui,"Malgun Gothic",sans-serif;max-width:560px;margin:32px auto;padding:0 16px}label{display:block;margin-top:14px;font-weight:600}input{width:100%;box-sizing:border-box;padding:8px;margin-top:4px}button{margin-top:16px;padding:8px 16px}p{color:#666}</style></head><body>
+<h1>🏠 한집으로 보내기</h1>
+<p>한집 → 플러그인 → 🍨 웹투게더 → <b>확장 연결 열쇠 만들기</b>에서 받은 열쇠를 넣어요. 열쇠는 이 브라우저 안에만 저장돼요.</p>
+<label for="key">확장 연결 열쇠</label><input id="key" type="password" autocomplete="off" placeholder="64자">
+<label for="door">한집 문 주소</label><input id="door" placeholder="http://127.0.0.1:8730">
+<label for="names">자주 부르는 이름(쉼표로)</label><input id="names" placeholder="디아,세라,리나,제이미">
+<button id="save">저장하고 연결 확인</button><p id="msg" role="status"></p>
+<script src="common.js"></script><script src="options.js"></script></body></html>

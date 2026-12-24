@@ -5,6 +5,16 @@
 (function (root) {
   'use strict';
   var MARK = '🧭 흐름 확인 요청';
+  // 방장 입력칸과 방에 그대로 보이는 글이라 화면 언어로 쓴다(12-23). 어느 언어로 쓴 표시든 요청으로 알아듣는다.
+  var SAY = {
+    ko: { mark: MARK, n: '확인', ok: '확정', fix: '수정', none: ' (무엇을 바꿀지 안 적음)', blank: '아직 안 고름', head: '[흐름 확인 결과]', quote: '(「」 안은 멤버가 쓴 문장 그대로)', again: ' — 수정한 줄을 반영해서 흐름 설명서를 다시 올려 줘. 확정한 줄은 그대로 둬.', go: '모두 확정이야. 이 흐름대로 진행해 줘.' },
+    en: { mark: '🧭 Flow check request', n: 'Check', ok: 'Confirmed', fix: 'Change', none: ' (no details given)', blank: 'Not answered yet', head: '[Flow check result]', quote: '(text in 「」 is exactly what the member wrote)', again: ' — please update the changed lines and post the flow again. Leave the confirmed lines as they are.', go: 'All confirmed. Go ahead with this flow.' },
+    ja: { mark: '🧭 フロー確認の依頼', n: '確認', ok: '確定', fix: '修正', none: '(変える内容は未記入)', blank: 'まだ選んでいません', head: '[フロー確認の結果]', quote: '(「」の中はメンバーが書いた文そのまま)', again: ' — 修正の行を反映して、フロー説明書をもう一度上げて。確定した行はそのままで。', go: 'すべて確定。このフローで進めて。' },
+    zh: { mark: '🧭 流程确认请求', n: '确认', ok: '确定', fix: '修改', none: '（没有写要改什么）', blank: '还没选', head: '[流程确认结果]', quote: '（「」里是成员写的原文）', again: ' — 请按修改的行更新后重新发流程说明。已确定的行保持不变。', go: '全部确定。就按这个流程做吧。' },
+    es: { mark: '🧭 Solicitud de revisión de flujo', n: 'Punto', ok: 'Confirmado', fix: 'Cambiar', none: ' (sin detalles)', blank: 'Sin responder', head: '[Resultado de la revisión de flujo]', quote: '(lo que va entre 「」 es exactamente lo que escribió el miembro)', again: ' — actualiza las líneas cambiadas y vuelve a publicar el flujo. Deja igual las confirmadas.', go: 'Todo confirmado. Sigue con este flujo.' }
+  };
+  var say = function (lang) { return SAY[lang] || SAY.ko; };
+  var MARKS = Object.keys(SAY).map(function (k) { return SAY[k].mark; });
   var KINDS = { screen: '화면', choice: '고르는 곳', ad: '광고', reward: '받는 것', step: '단계', result: '결과물' };
   var ICONS = ['square', 'house', 'grid', 'star', 'brush', 'gift', 'tv', 'split', 'play', 'bag', 'settings', 'user', 'file', 'search', 'send', 'image', 'list', 'message', 'calendar', 'map', 'code', 'box'];
   var LIMIT = { title: 80, lead: 200, name: 40, text: 300, via: 40, check: 160, steps: 12, options: 3, optSteps: 4, checks: 8, whole: 4, raw: 20000 };
@@ -15,7 +25,7 @@
   function quiet(s) { return String(s == null ? '' : s).replace(/@/g, '＠').replace(/🧭/g, ''); }
   // 방장의 요청인지: 표시가 글이나 줄의 맨 앞에 있을 때만(단추가 맨 앞에 붙이고, 결과 글은 수정이 있을 때만 마지막 줄 맨 앞에 붙임).
   // 「」 인용 안의 표시는 요청이 아님 — 멤버 글에서는 🧭를 지우고 줄바꿈도 없애므로 줄 맨 앞에 올 수 없음(교차 검토)
-  function asks(text) { return typeof text === 'string' && /(^|\n)[ \t]*🧭 흐름 확인 요청/.test(text); }
+  function asks(text) { return typeof text === 'string' && text.split('\n').some(function (l) { l = l.replace(/^[ \t]+/, ''); return MARKS.some(function (m) { return l.indexOf(m) === 0; }); }); }
   function esc(s) { return String(s == null ? '' : s).replace(/[&<>"']/g, function (c) { return { '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]; }); }
   function rich(s) { return esc(s).replace(/\*\*([^*]+?)\*\*/g, '<b>$1</b>'); }
   function plain(s) { return String(s).replace(/\*\*/g, ''); }
@@ -68,15 +78,15 @@
     return out.concat(spec.whole);
   }
   // 방에 돌려보낼 결과 글. picks: [{ v: 'ok' | 'fix' | '', note }]
-  function report(spec, picks, who) {
-    var list = checksOf(spec), fix = 0;
+  function report(spec, picks, who, lang) {
+    var w = say(lang), list = checksOf(spec), fix = 0;
     var lines = list.map(function (c, i) {
       var p = (picks && picks[i]) || {}, note = str(p.note, 500);   // 방장이 적은 글도 @는 조용하게 — 부르는 건 맨 앞의 원래 멤버 하나뿐
       if (p.v === 'fix') fix++;
-      return '확인 ' + (i + 1) + '. 「' + quiet(plain(c)) + '」 → ' + (p.v === 'ok' ? '확정' : p.v === 'fix' ? '수정' + (note ? ': ' + note : ' (무엇을 바꿀지 안 적음)') : '아직 안 고름');
+      return w.n + ' ' + (i + 1) + '. 「' + quiet(plain(c)) + '」 → ' + (p.v === 'ok' ? w.ok : p.v === 'fix' ? w.fix + (note ? ': ' + note : w.none) : w.blank);
     });
-    var head = (who ? '@' + who + ' ' : '') + '[흐름 확인 결과] 「' + quiet(spec.title) + '」 (「」 안은 멤버가 쓴 문장 그대로)';
-    var tail = fix ? MARK + ' — 수정한 줄을 반영해서 흐름 설명서를 다시 올려 줘. 확정한 줄은 그대로 둬.' : '모두 확정이야. 이 흐름대로 진행해 줘.';
+    var head = (who ? '@' + who + ' ' : '') + w.head + ' 「' + quiet(spec.title) + '」 ' + w.quote;
+    var tail = fix ? w.mark + w.again : w.go;
     return head + '\n' + lines.join('\n') + '\n' + tail;
   }
 
@@ -99,9 +109,9 @@
     '- check는 **방장이 정해야 방향이 갈리는 것만**, 전부 합쳐 다섯 개 안. 당연한 것·네가 정해도 되는 것은 넣지 마.',
     '- 말은 존댓말로 짧게. 확인 문장은 "…한다"처럼 맞다/아니다로 답할 수 있게.',
     '- 블록 밖에는 두세 줄만(무엇을 그렸는지, 확인이 끝나면 무엇을 시작할지). 확정 전에는 만들기 시작하지 마.',
-    '- "[흐름 확인 결과]" 글을 받으면: 수정이라고 한 줄만 고쳐서 설명서를 다시 올리고, 모두 확정이면 그 흐름대로 시작해.'
+    '- "[흐름 확인 결과]"(다른 언어로는 [Flow check result] 등) 글을 받으면: 수정이라고 한 줄만 고쳐서 설명서를 다시 올리고, 모두 확정이면 그 흐름대로 시작해.'
   ].join('\n');
 
-  var api = { MARK: MARK, asks: asks, KINDS: KINDS, ICONS: ICONS, LIMIT: LIMIT, GUIDE: GUIDE, normalize: normalize, find: find, strip: strip, checksOf: checksOf, report: report, esc: esc, rich: rich };
+  var api = { MARK: MARK, mark: function (lang) { return say(lang).mark; }, asks: asks, KINDS: KINDS, ICONS: ICONS, LIMIT: LIMIT, GUIDE: GUIDE, normalize: normalize, find: find, strip: strip, checksOf: checksOf, report: report, esc: esc, rich: rich };
   if (typeof module !== 'undefined' && module.exports) module.exports = api; else root.hjFlow = api;
 })(typeof window !== 'undefined' ? window : this);

@@ -1,4 +1,5 @@
 'use strict';
+const { langNote } = require('../../shared/reply-lang');
 const fs = require('node:fs');
 const path = require('node:path');
 const { createMediatedTools } = require('../mediated-tools');
@@ -25,7 +26,7 @@ function createMediatedWorker({ readMessage, permissions, chat, locale = 'en', s
     let result;
     try {
       result = await runLoop({ ...chat, locale, signal, executeTool: tools.executeTool,
-        prompt: `[가족방 #${messageId} · ${String(message.from || '?')}]\n${message.text}` });
+        prompt: `[가족방 #${messageId} · ${String(message.from || '?')}]\n${message.text}${langNote(locale)}` });
     } finally { tools.close(); }
     // 빈 답 + 바뀐 파일 없음은 "완료"가 아니다(23:13 1차 시험: 클로드가 빈손으로 완료 표시)
     if (!String(result?.text || '').trim() && !tools.evidence().changedFiles.length) throw Object.assign(new Error(), { code: 'WORKER_EMPTY' });

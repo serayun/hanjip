@@ -142,14 +142,18 @@ function main(argv = process.argv.slice(2), { env = process.env, out = console.l
   out('사용: boot · stop · window · window-now · url · autostart-on · autostart-off · shortcut-on · shortcut-off'); return 2;
 }
 
-async function printUrl({ env = process.env, out = console.log, root = ROOT, up = isHanjip, waitMs = 20000 } = {}) {
+// 기다림 60초(12-21 새 계정 시험): 새 윈도 계정에서 처음 켜면 한집 복사·백신 첫 검사·첫 준비가 겹쳐 20초를 넘겼다(방장: "20초를 기다려도" → 다시 켜니 됨).
+// 정말 못 켠 경우만 기다림이 길어지고, 켜지는 대로 바로 주소를 낸다.
+// 화면 자리는 매번 새로 읽는다(12-22): 다른 계정의 한집이 8740을 쓰고 있으면 이 한집은 켜지면서 8741로 옮기고 설정에 적는다.
+// 처음 읽은 자리만 계속 보면 60초를 다 기다리고 "안 켜졌어요"가 되고, 다시 켜야만 열렸다.
+const portOf = local => { try { return Number(JSON.parse(fs.readFileSync(path.join(local, 'hanjip.json'), 'utf8').replace(/^\uFEFF/, '')).port) || 8740; } catch { return 8740; } };
+async function printUrl({ env = process.env, out = console.log, root = ROOT, up = isHanjip, waitMs = 60000 } = {}) {
   const local = localDir(root, { env });
-  let port = 8740;
-  try { port = Number(JSON.parse(fs.readFileSync(path.join(local, 'hanjip.json'), 'utf8')).port) || 8740; } catch { /* 기본값 */ }
+  let port = portOf(local);
   const end = Date.now() + waitMs;
   for (;;) {
     // 아무 HTTP 응답이 아니라 "입장권을 아는 한집"이 답할 때만 주소를 낸다(교차 검토 P1 — 같은 포트에 다른 프로그램이 있으면 입장권을 안 넘김)
-    if (await up(port, local)) { out(openUrl(local, port)); return 0; }
+    port = portOf(local); if (await up(port, local)) { out(openUrl(local, port)); return 0; }
     if (Date.now() >= end) { out('한집이 아직 안 켜졌어요.'); return 1; }
     await new Promise(r => setTimeout(r, 400));
   }
@@ -201,18 +205,17 @@ function isHanjipCommand(line, root, { posix = false } = {}) {
 
 async function openWindow({ env = process.env, out = console.log, root = ROOT, run = execFileSync, spawn = require('node:child_process').spawn, waitMs = 7000, get = seen, exists = fs.existsSync, posix = false, up = isHanjip, upWaitMs = 20000 } = {}) {
   const local = localDir(root, { env });
-  let port = 8740;
-  try { port = Number(JSON.parse(fs.readFileSync(path.join(local, 'hanjip.json'), 'utf8')).port) || 8740; } catch { /* 기본값 */ }
+  let port = portOf(local);
   const end = Date.now() + waitMs;
   while (Date.now() < end) {
-    if (await get(port)) { out('이미 열린 한집 창이 새 한집에 붙었어요.'); return 0; }
+    port = portOf(local); if (await get(port)) { out('이미 열린 한집 창이 새 한집에 붙었어요.'); return 0; }
     await new Promise(r => setTimeout(r, 700));
   }
   // 입장권은 "입장권을 아는 한집"이 답할 때만 싣는다(세라 1.14.0 검증 P1): 시작 BAT·창 BAT·부팅 창이 모두 이 길을 지난다.
   // 안 켜졌거나, 같은 포트에 다른 프로그램이 있거나, 확인을 모르는 옛 판이면 아무 창도 안 연다(입장권 0회).
   const upEnd = Date.now() + upWaitMs;
   for (;;) {
-    if (await up(port, local)) break;
+    port = portOf(local); if (await up(port, local)) break;
     if (Date.now() >= upEnd) { out('한집이 아직 안 켜졌어요. 잠시 뒤 다시 열어 주세요.'); return 1; }
     await new Promise(r => setTimeout(r, 400));
   }
@@ -222,12 +225,10 @@ async function openWindow({ env = process.env, out = console.log, root = ROOT, r
     for (const cmd of [process.platform === 'darwin' ? 'open' : 'xdg-open']) { try { spawn(cmd, [url], { detached: true, stdio: 'ignore' }).unref(); } catch { /* 창 못 엶 */ } }
     out('한집 창을 열었어요.'); return 0;
   }
-  // 창을 띄울 브라우저(1.1.1): 설정에서 고른 웨일·크롬·엣지가 정해진 설치 위치에 있으면 그걸로 앱 창. 없거나 '기본'이면 예전대로 엣지 앱 창 → 기본 브라우저.
-  const want = readPrefs(local).windowBrowser;
-  const picked = ['whale', 'chrome', 'edge'].includes(want) ? findBrowser(want, env, exists) : null;
-  const edge = picked || path.join(env['ProgramFiles(x86)'] || 'C:\\Program Files (x86)', 'Microsoft', 'Edge', 'Application', 'msedge.exe');
+  // 창을 띄울 브라우저는 고르게 하지 않는다("아예 없어도 되지 않나? 자동 선택되게"): 엣지 → 크롬 → 웨일 앱 창, 다 없으면 윈도 기본 브라우저.
+  const edge = ['edge', 'chrome', 'whale'].map(n => findBrowser(n, { 'ProgramFiles(x86)': 'C:\\Program Files (x86)', ...env }, exists)).find(Boolean) || '';
   try {
-    if (exists(edge)) spawn(edge, [`--app=${url}`, '--window-size=1320,860'], { detached: true, stdio: 'ignore', windowsHide: false }).unref();
+    if (edge) spawn(edge, [`--app=${url}`, '--window-size=1320,860'], { detached: true, stdio: 'ignore', windowsHide: false }).unref();
     else run(path.join(env.SystemRoot || 'C:\\Windows', 'System32', 'cmd.exe'), ['/c', 'start', '""', url], { windowsHide: true, stdio: 'ignore' });
   } catch { /* 창 못 엶 */ }
   out('한집 창을 열었어요.'); return 0;

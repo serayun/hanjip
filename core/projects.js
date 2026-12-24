@@ -11,7 +11,8 @@ const crypto = require('node:crypto');
 const { execFile } = require('node:child_process');
 
 const fail = code => Object.assign(new Error(code), { code });
-const LOG = '진행기록.md';
+const { createTranslator } = require('../shared/i18n');
+const LOG = '진행기록.md', LOG_EN = 'HANJIP_LOG.md', LOGS = [LOG, LOG_EN];   // 한국어가 아닌 화면이면 영어 이름(12-23: 영어 쓰는 사람 폴더·GitHub에 한국어 이름 파일이 생겼다). 이미 있는 것은 그대로 이어 쓴다
 const GUIDES = ['CLAUDE.md', 'AGENTS.md', 'GEMINI.md'];
 const OWNER = /^[A-Za-z0-9](?:[A-Za-z0-9-]{0,38})$/, REPO = /^[A-Za-z0-9._-]{1,100}$/;
 
@@ -29,7 +30,7 @@ function cleanEnv(env) {
   return { ...out, GIT_TERMINAL_PROMPT: '0', GIT_OPTIONAL_LOCKS: '0' };
 }
 
-function createProjects({ io = fs, git = 'git', run = null, env = process.env, now = Date.now, stateFile, log = () => {}, remoteFor = r => r.url } = {}) {
+function createProjects({ io = fs, git = 'git', run = null, env = process.env, now = Date.now, stateFile, lang = () => 'ko', log = () => {}, remoteFor = r => r.url } = {}) {
   // 방장 PC Git 설정(로그인 도우미)은 그대로 쓰되, 훅은 끄고 작성자는 식구 이름으로
   // 저장소(.git/config·전역)가 정한 필터(clean·smudge·process)를 이번 호출에서 끄는 -c 목록 — 작업 폴더를 훑는 명령(status·reset·add)이
   // 일꾼이 심어 둔 필터 명령을 한집 쪽에서 실행하지 않게(Defense Factory 지적)
@@ -48,7 +49,7 @@ function createProjects({ io = fs, git = 'git', run = null, env = process.env, n
   });
   const exec = (cwd, args, { timeout = 60000, who, input, allowFail = false, raw = false, index = '' } = {}) => new Promise((resolve, reject) => {
     const pre = ['-c', 'core.hooksPath=', '-c', 'commit.gpgsign=false',
-      ...(who ? ['-c', `user.name=${who} (한집)`, '-c', 'user.email=hanjip@localhost'] : [])];
+      ...(who ? ['-c', `user.name=${who} (${lang() === 'ko' ? '한집' : 'Hanjip'})`, '-c', 'user.email=hanjip@localhost'] : [])];
     const opts = { cwd, encoding: 'utf8', windowsHide: true, timeout, shell: false, env: { ...cleanEnv(env), ...(index ? { GIT_INDEX_FILE: index } : {}) }, maxBuffer: 4 * 1024 * 1024, input };
     const cb = (err, stdout) => (err && !allowFail ? reject(Object.assign(err, { gitArgs: args[0] })) : resolve(raw ? String(stdout || '') : String(stdout || '').trim()));
     if (run) return run(git, [...pre, ...args], opts, cb);
@@ -60,6 +61,12 @@ function createProjects({ io = fs, git = 'git', run = null, env = process.env, n
   const save = () => { if (!stateFile) return; io.mkdirSync(path.dirname(stateFile), { recursive: true }); io.writeFileSync(stateFile + '.tmp', JSON.stringify(jobs, null, 1)); io.renameSync(stateFile + '.tmp', stateFile); };
 
   // ---------- 연결 ----------
+  // 왜 못 받았는지 갈라 말한다(#67): 로그인 · 주소 없음(비공개인데 권한이 없어도 GitHub는 '없음'이라고 답한다) · 인터넷 · 그 밖
+  const cloneWhy = e => { if (e?.killed) return 'REPO_NET'; const s = String(e?.stderr || '') + ' ' + String(e?.message || '');
+    // '없음'을 먼저 본다: git은 없는 저장소에도 "make sure you have the correct access rights"를 덧붙인다
+    return /Repository not found|not found|does not exist|does not appear to be a git repository/i.test(s) ? 'REPO_NOT_FOUND'
+      : /could not read Username|Authentication failed|terminal prompts disabled|Permission denied|Invalid username/i.test(s) ? 'REPO_LOGIN'
+      : /Could not resolve host|unable to access|timed out|Connection (?:refused|reset)|Failed to connect/i.test(s) ? 'REPO_NET' : 'REPO_CLONE'; };
   async function link(folder, repoInput) {
     const r = parseRepo(repoInput);
     let entries = [];
@@ -68,7 +75,7 @@ function createProjects({ io = fs, git = 'git', run = null, env = process.env, n
     io.mkdirSync(path.dirname(folder), { recursive: true });
     try { io.rmdirSync(folder); } catch { /* 없음 */ }
     try { await exec(path.dirname(folder), ['clone', '--quiet', '--', remoteFor(r), folder], { timeout: 300000 }); }
-    catch { try { io.rmSync(folder, { recursive: true, force: true }); } catch { /* 반쯤 받은 것 정리 */ } throw fail('REPO_CLONE'); }
+    catch (e) { try { io.rmSync(folder, { recursive: true, force: true }); } catch { /* 반쯤 받은 것 정리 */ } throw fail(cloneWhy(e)); }
     // 한집이 넣는 파일이 저장소에 안 섞이게(이 PC에만 적용되는 .git/info/exclude)
     const ex = ['/.hanjip/', '/HANJIP_REQUEST.md', ...GUIDES.filter(g => !io.existsSync(path.join(folder, g))).map(g => '/' + g)];
     try { const f = path.join(folder, '.git', 'info', 'exclude'); io.mkdirSync(path.dirname(f), { recursive: true }); io.appendFileSync(f, '\n# 한집\n' + ex.join('\n') + '\n'); } catch { /* 없어도 동작 */ }
@@ -96,7 +103,7 @@ function createProjects({ io = fs, git = 'git', run = null, env = process.env, n
       io.mkdirSync(path.dirname(target), { recursive: true }); io.renameSync(dotGit, target);
     }
     let heads = '';
-    try { heads = await exec(folder, ['ls-remote', '--heads', '--', remoteFor(r)], { timeout: 60000 }); } catch { throw fail('REPO_CLONE'); }
+    try { heads = await exec(folder, ['ls-remote', '--heads', '--', remoteFor(r)], { timeout: 60000 }); } catch (e) { throw fail(cloneWhy(e)); }
     if (heads) throw fail('REPO_REMOTE_NOT_EMPTY');
     try {
       await exec(folder, ['init', '-q', '-b', 'main']);
@@ -184,23 +191,28 @@ function createProjects({ io = fs, git = 'git', run = null, env = process.env, n
     return done('프로젝트 받음' + (mine !== null ? '(PLAN.md 진행 표시는 다시 적음, 받기 전 판은 .hanjip/PLAN.before-pull.md)' : '') + ': ' + path.basename(folder));
   }
 
-  // 진행기록.md: 한집이 쓴다(식구가 잊어도 남게). 요청은 첫 줄만.
+  const L = (k, v) => createTranslator(lang())('project.' + k, v);
+  const logName = folder => LOGS.find(f => { try { return io.statSync(path.join(folder, f)).isFile(); } catch { return false; } }) || (lang() === 'ko' ? LOG : LOG_EN);
+  // 부탁의 첫 줄에서 한집 머리말([자동 진행 …])·@부름·🤖 표시를 뺀 것 — 기록과 커밋 제목이 같이 쓴다(12-23: 기록엔 머리말만 적혀 무슨 일인지 알 수 없었다)
+  const askLine = request => (String(request || '').split(/\r?\n/).map(l => l.trim()).find(l => l && !/^\[(자동 진행|방장이 미리 정해 둔 자동화)[^\]]*\]$/.test(l)) || '')
+    .replace(/^@\S+\s*/, '').replace(/^🤖\s*자동 진행\s*·\s*(PLAN\.md 할 일:\s*)?/, '');
+  // 진행기록: 한집이 쓴다(식구가 잊어도 남게). 요청은 첫 줄만.
   function appendLog(folder, { member, jobId, title, request, status, files = [] }) {
     const at = new Date(now());
     const p = n => String(n).padStart(2, '0');
     const when = `${at.getFullYear()}-${p(at.getMonth() + 1)}-${p(at.getDate())} ${p(at.getHours())}:${p(at.getMinutes())}`;
-    const first = String(request || '').split(/\r?\n/).find(l => l.trim()) || '';
-    const shown = files.filter(f => f !== LOG).slice(0, 12);
-    const entry = `\n## ${when} · ${member} · 작업 #${jobId} (${title})\n- 요청: ${first.slice(0, 160)}\n- 결과: ${status}\n` +
-      `- 바뀐 파일: ${shown.length ? shown.join(', ') + (files.length > 13 ? ` 외 ${files.length - 13}개` : '') : '없음'}\n`;
-    const f = path.join(folder, LOG);
-    let head = ''; try { io.statSync(f); } catch { head = '# 진행기록\n\n한집이 일이 끝날 때마다 자동으로 적어요. 다음 식구는 이걸 먼저 읽고 이어서 해요.\n'; }
+    const first = askLine(request);
+    const shown = files.filter(f => !LOGS.includes(f)).slice(0, 12);
+    const entry = `\n## ${when} · ${member} · ${L('log.job', { n: jobId })} (${title})\n- ${L('log.ask')}: ${first.slice(0, 160)}\n- ${L('log.result')}: ${status}\n` +
+      `- ${L('log.files')}: ${shown.length ? shown.join(', ') + (files.length > 13 ? ' ' + L('log.more', { n: files.length - 13 }) : '') : L('log.none')}\n`;
+    const f = path.join(folder, logName(folder));
+    let head = ''; try { io.statSync(f); } catch { head = `# ${L('log.title')}\n\n${L('log.note')}\n`; }
     io.appendFileSync(f, head + entry);
   }
 
   // 그 일이 바꾼 파일 + 진행기록만 골라 로컬 커밋(무시 목록에 든 건 뺌). 아무것도 없으면 커밋 안 함.
   async function commitJob(folder, { member, jobId, title, request, files = [] }) {
-    const list = [...new Set([...files, LOG])].filter(f => typeof f === 'string' && f && !f.startsWith('.hanjip/') && f !== 'HANJIP_REQUEST.md' && !path.isAbsolute(f) && !f.split('/').includes('..'));
+    const list = [...new Set([...files, logName(folder)])].filter(f => typeof f === 'string' && f && !f.startsWith('.hanjip/') && f !== 'HANJIP_REQUEST.md' && !path.isAbsolute(f) && !f.split('/').includes('..'));
     // 무시 목록(.gitignore)에 든 건 빼기. check-ignore는 하나도 없으면 1로 끝나서 실패를 허용.
     // -z: 한글 파일 이름도 따옴표·이스케이프 없이 그대로
     const out = await exec(folder, ['check-ignore', '-z', '--stdin'], { input: list.join('\0') + '\0', allowFail: true, raw: true });
@@ -208,9 +220,8 @@ function createProjects({ io = fs, git = 'git', run = null, env = process.env, n
     const add = list.filter(f => !ignored.has(f));
     if (!add.length) return null;
     // 한집이 고른 첫 줄을 제목으로 — 머리말([자동 진행 …]·[방장이 미리 정해 둔 자동화 …])·@부름·🤖 표시는 빼고
-    const first = (String(request || '').split(/\r?\n/).map(l => l.trim()).find(l => l && !/^\[(자동 진행|방장이 미리 정해 둔 자동화)[^\]]*\]$/.test(l)) || '')
-      .replace(/^@\S+\s*/, '').replace(/^🤖\s*자동 진행\s*·\s*(PLAN\.md 할 일:\s*)?/, '').slice(0, 60);
-    const made = await commitPaths(folder, add, [`[${member}] 한집 작업 #${jobId}${first ? ' — ' + first : ''}`, `${title} · 한집이 만든 커밋(방장 확인 뒤 올라감)`], member);
+    const first = askLine(request).slice(0, 60);
+    const made = await commitPaths(folder, add, [`[${member}] ${L('commit', { n: jobId })}${first ? ' — ' + first : ''}`, `${title} · ${L('commitNote')}`], member);
     if (!made) return null;
     const sha = made;
     // 올릴 곳을 지금 기록(Defense Factory 지적: 승인 때 바뀐 origin·브랜치로 올라가지 않게)
@@ -456,7 +467,7 @@ function createProjects({ io = fs, git = 'git', run = null, env = process.env, n
   // ---------- 다음 작업자 인계 ----------
   async function context(folder, linked) {
     let out = '';
-    try { const t = io.readFileSync(path.join(folder, LOG), 'utf8'); out += `\n## 이 프로젝트의 지난 작업 (한집이 정리 · 진행기록.md 끝부분)\n${t.length > 4000 ? '…\n' + t.slice(-4000) : t}\n`; } catch { /* 처음 */ }
+    try { const name = logName(folder), t = io.readFileSync(path.join(folder, name), 'utf8'); out += `\n## 이 프로젝트의 지난 작업 (한집이 정리 · ${name} 끝부분)\n${t.length > 4000 ? '…\n' + t.slice(-4000) : t}\n`; } catch { /* 처음 */ }
     if (linked) {
       try { const l = await exec(folder, ['log', '--oneline', '-n', '8']); if (l) out += `\n## 최근 커밋 (GitHub 저장소)\n${l}\n`; } catch { /* 빈 저장소 */ }
       out += '\n- 이 폴더는 GitHub 저장소야. 커밋·push는 한집이 하니까 git 명령은 쓰지 마. 시작 전에 위 기록과 바뀐 파일을 먼저 읽고 이어서 해.\n';
@@ -490,7 +501,9 @@ const PROGRESS_RULE = `- 일을 시작하면 먼저 \`.hanjip/progress.json\` �
   **못 한 단계는 done 을 true 로 하지 마.** 대신 그 단계에 "blocked":true 를 적어(예: {"name":"숫자 찾기","done":false,"blocked":true}). 그러면 화면에 못 한 단계로 보이고 방장이 확인해. 왜 못 했는지는 답 맨 위에 한 줄씩 적어.
 - **끝나면 답 맨 끝에 이 한 줄을 꼭 적어** (한집이 이걸로 끝남을 확인해. 실패해도 적어):
   결과: 성공|일부|실패 · 한 일: (한 줄) · 남은 것: (없으면 없음) · 바뀐 파일: (숫자)
+  답을 한국어가 아닌 말로 쓰면 이 줄도 그 말로. 영어면: Result: success|partial|failed · Did: (one line) · Left: (none if nothing) · Files changed: (number)
+  바뀐 파일 숫자는 이 폴더에서 네가 바꾼 파일만 세. \`.hanjip/\` 안(진행 표시 등)과 작업실 내 칸에서 바꾼 것은 세지 마(작업실 칸은 방장이 합치기 전엔 원본에 없어).
   막혀서 못 끝냈으면 "실패"나 "일부"로 정직하게 써. 방장이 할 일은 위 👉 칸에.
 `;
 
-module.exports = { createProjects, parseRepo, PROGRESS_RULE, LOG };
+module.exports = { createProjects, parseRepo, PROGRESS_RULE, LOG, LOGS };

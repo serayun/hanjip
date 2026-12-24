@@ -9,7 +9,7 @@ const path = require('node:path');
 const crypto = require('node:crypto');
 
 const fail = code => Object.assign(new Error(code), { code });
-const MAX_KEEP = 200, MAX_OPEN = 30;
+const MAX_KEEP = 2000, MAX_OPEN = 500;
 const clean = (v, n) => String(v ?? '').replace(/\r\n?/g, '\n').trim().slice(0, n);
 
 function createGates({ file, io = fs, now = () => Date.now() } = {}) {
@@ -24,14 +24,16 @@ function createGates({ file, io = fs, now = () => Date.now() } = {}) {
   const save = () => { io.mkdirSync(path.dirname(file), { recursive: true }); io.writeFileSync(file + '.tmp', JSON.stringify(data, null, 1)); io.renameSync(file + '.tmp', file); };
   const ver = g => crypto.createHash('sha256').update(JSON.stringify([g.question, g.options, g.detail])).digest('hex').slice(0, 12);
 
-  function open({ by, question, options, detail = '', room = '' } = {}) {
+  // kind: 'login'은 웹투게더의 사람 차례, 'handtask'는 웹투게더 일 맡기기 — 둘 다 서버 안에서만 붙임(멤버가 글자로 흉내 못 냄, 교차 검토). meta: 그 종류에 딸린 작은 값.
+  function open({ by, question, options, detail = '', room = '', kind = '', meta = null } = {}) {
     const d = load();
     question = clean(question, 300); detail = clean(detail, 1500);
     const opts = (Array.isArray(options) ? options : []).map(o => clean(o, 80)).filter(Boolean);
     if (!question) throw fail('GATE_TEXT');
     if (opts.length < 2 || opts.length > 5 || new Set(opts).size !== opts.length) throw fail('GATE_OPTIONS');
     if (d.list.filter(g => !g.decided).length >= MAX_OPEN) throw fail('GATE_FULL');
-    const g = { id: d.next++, by: clean(by, 40), room: clean(room, 80), question, options: opts, detail, at: new Date(now()).toISOString() };
+    if (kind && kind !== 'login' && kind !== 'handtask') throw fail('GATE_KIND');
+    const g = { id: d.next++, by: clean(by, 40), room: clean(room, 80), question, options: opts, detail, at: new Date(now()).toISOString(), ...(kind ? { kind, meta: JSON.parse(JSON.stringify(meta || {})) } : {}) };
     g.ver = ver(g);
     d.list.push(g);
     if (d.list.length > MAX_KEEP) d.list = [...d.list.filter(x => !x.decided), ...d.list.filter(x => x.decided).slice(-(MAX_KEEP - MAX_OPEN))];

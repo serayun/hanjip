@@ -58,4 +58,36 @@ function importSettings(data, { settings, prefs }) {
   return { done, skipped };
 }
 
-module.exports = { exportSettings, importSettings, FORMAT };
+// 가져오기 미리 보기(1.16, 세라 점심 카운슬 #6349-1): 입히기 전에 '넓어지는' 것만 골라 전후를 보여 준다.
+// 넓어짐 = 멤버 권한 단계가 올라감 · 상한이 커지거나 0(상한 없음)이 됨 · 묻지 않고 해도 되는 규칙(allow)이 새로 생김 · 꺼져 있던 플러그인이 켜짐.
+// 아무것도 바꾸지 않는다. 화면은 이 목록이 비어 있지 않으면 한 번 더 따로 확인받는다.
+const LEVEL = { careful: 0, normal: 1, trust: 2 };
+function previewImport(data, { settings, prefs }) {
+  if (!data || typeof data !== 'object' || data.format !== FORMAT || data.v !== 1) throw fail('IMPORT_FORMAT');
+  const s = settings.get(), cur = s.workers || {}, wider = [], other = [];
+  if (data.workers && typeof data.workers === 'object') for (const [n, w] of Object.entries(data.workers)) {
+    if (!cur[n] || !w || typeof w !== 'object' || typeof w.level !== 'string') continue;
+    const a = cur[n].level || 'normal', b = w.level;
+    if (a !== b) (LEVEL[b] > LEVEL[a] ? wider : other).push({ kind: 'level', name: n, from: a, to: b });
+  }
+  if (data.limits && typeof data.limits === 'object') for (const k of LIMITS) {
+    if (!Number.isFinite(data.limits[k]) || data.limits[k] === s[k]) continue;
+    const a = Number(s[k]) || 0, b = Number(data.limits[k]);
+    const unlimited = v => k === 'autopilotPerDay' && v === 0;
+    const up = unlimited(b) ? !unlimited(a) : unlimited(a) ? false : b > a;
+    (up ? wider : other).push({ kind: 'limit', name: k, from: a, to: b });
+  }
+  if (data.rules && typeof data.rules === 'object' && Array.isArray(data.rules.allow)) {
+    const have = new Set((prefs.rules().allow || []).map(String));
+    const add = data.rules.allow.filter(x => typeof x === 'string' && !have.has(x)).slice(0, 20);
+    if (add.length) wider.push({ kind: 'allow', name: '', from: '', to: add.join(' · ').slice(0, 300) });
+  }
+  if (data.prefs && data.prefs.packs && typeof data.prefs.packs === 'object') {
+    const on = prefs.get().packs || {};
+    const add = Object.entries(data.prefs.packs).filter(([k, v]) => v === true && on[k] !== true).map(([k]) => k);
+    if (add.length) wider.push({ kind: 'packs', name: '', from: '', to: add.join(' · ').slice(0, 200) });
+  }
+  return { wider, other };
+}
+
+module.exports = { exportSettings, importSettings, previewImport, FORMAT };

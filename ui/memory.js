@@ -117,7 +117,7 @@
     const c = (home.status && home.status.counts) || {};
     // 0.36: 기억이 하나도 없으면 하위 탭 대신 쓰는 법 한 줄 + 찾기·남기기만(보관의 가져오기는 그대로 열 수 있게)
     const fresh = !c.total && !n && !X.open && X.tab === 'find';
-    const guide = fresh ? `<div class="pl"><b>이렇게 써요</b><p>대화에서 남기고 싶은 글 아래 📌 기억하기를 누르거나, 아래에 직접 적어요. 멤버들은 일을 시작할 때 지금 맞는 기억을 참고해요. 예: "공개일은 아직 정하지 않았다", "블로그 글은 존댓말로".</p><p class="hint"><button class="linkbtn" data-mx="tab" data-v="keep">예전 기억 가져오기·백업</button></p></div>` : '';
+    const guide = fresh ? `<div class="pl"><b>이렇게 써요</b><p>대화에서 남기고 싶은 글 아래 📌 기억하기를 누르거나, 아래에 직접 적어요. 멤버들은 일을 시작할 때 지금 맞는 기억을 참고해요. 예: "공개일은 아직 정하지 않았다", "블로그 글은 존댓말로".</p><p class="hint">다른 AI 앱에서 쓰던 대화를 이어 가려면, 이어 갈 내용을 요약해서 아래 직접 남기기에 붙여 넣거나 프로젝트 방에 파일로 붙이고 멤버에게 "이걸 기억으로 정리해 줘"라고 부탁해요.</p><p class="hint"><button class="linkbtn" data-mx="tab" data-v="keep">${HOME_IMPORT ? '예전 기억 가져오기·백업' : '기억 백업·내보내기'}</button></p></div>` : '';
     box.innerHTML = `<div class="pl"><div class="ph"><b>한집 기억</b><span>기억 ${c.total || 0}개</span></div>
       <p>기억마다 출처와 고친 이력이 남고, 틀린 건 정정으로 남아요. 멤버가 남긴 기억은 내가 승인하고, 전부 이 PC에만 있어요.</p>
       <label style="display:inline-flex;align-items:center;gap:6px;font-size:13px"><input type="checkbox" id="memOn"${home.enabled ? ' checked' : ''}> 기억 쓰기</label></div>

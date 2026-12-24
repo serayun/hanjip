@@ -137,6 +137,7 @@ function createUpdater({ root, keep = '', io = fs, run = execFileSync, git = 'gi
     const latest = await remoteVersion().catch(() => null);
     if (!latest || !newer(latest, version())) throw Object.assign(new Error(), { code: 'UPDATE_NONE' });
     const work = io.mkdtempSync(path.join(tmp, 'hanjip-up-')), zip = path.join(work, 'hanjip.zip'), out = path.join(work, 'x');
+    let copying = false, backupName = '';
     try {
       const m = await manifest().catch(() => { throw fail('UPDATE_VERIFY'); });
       if (m.version !== latest) throw fail('UPDATE_VERIFY');
@@ -167,13 +168,18 @@ function createUpdater({ root, keep = '', io = fs, run = execFileSync, git = 'gi
       try { saved = backupAll(top, root); } catch { try { io.rmSync(backupDir, { recursive: true, force: true }); } catch { /* 반쯤 만든 이번 백업만 */ } throw fail('UPDATE_BACKUP'); }
       if (!saved) { try { io.rmSync(backupDir, { recursive: true, force: true }); } catch { /* 없음 */ } }
       pruneBackups();
+      backupName = saved ? path.basename(backupDir) : '';   // 실패 처리에서 폴더를 다시 찾지 않게 미리(교차 검토)
+      copying = true;   // 여기부터 실패하면 일부 파일만 바뀐 상태 — 백업 이름과 함께 알림(세라 점심 카운슬 #6349-3)
       const n = copyOver(top, root);
       const pj = path.join(root, 'package.json'), pc = lst(pj);
       if (pc && !pc.isFile()) throw Object.assign(new Error(), { code: 'UPDATE_APPLY' });
       replace(path.join(top, 'package.json'), pj, pc);
       // 확인 때 본 버전(latest)과 실제 받은 ZIP 버전(v)이 다를 수 있음(캐시) — 실제로 들어간 버전을 알려 줌
       return { ...status(), ok: true, files: n + 1, installed: v, expected: latest, backup: saved ? backupDir : '', backedUp: saved };
-    } catch (e) { throw /^UPDATE_/.test(String(e?.code)) ? e : Object.assign(new Error(), { code: 'UPDATE_APPLY' }); }   // 디스크 오류(EIO 등)도 화면엔 '업데이트 실패'로
+    } catch (e) {
+      if (copying) throw Object.assign(new Error(), { code: 'UPDATE_PARTIAL', name: backupName });
+      throw /^UPDATE_/.test(String(e?.code)) ? e : Object.assign(new Error(), { code: 'UPDATE_APPLY' });   // 디스크 오류(EIO 등)도 화면엔 '업데이트 실패'로
+    }
     finally { try { io.rmSync(work, { recursive: true, force: true }); } catch { /* 임시 폴더 */ } }
   }
   // Git으로 연결한 공개판(origin이 공개 저장소): main 끝이 아니라 serayun.com 목록이 가리키는 커밋까지만(Git 커밋 번호 자체가 내용 지문)

@@ -3,7 +3,7 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1">
-<title>한집</title>
+<title>Hanjip</title>
 <style>
   :root { --bg:#f6f4ef; --fg:#22201c; --mut:#6b665c; --acc:#2f7a4f; }
   @media (prefers-color-scheme: dark) { :root { --bg:#1c1b19; --fg:#eeeae2; --mut:#a8a195; --acc:#6cc08f; } }
@@ -26,7 +26,7 @@
   <section id="wait">
     <h1>한집을 여는 중이에요</h1>
     <p><span class="dot"></span><span class="dot"></span><span class="dot"></span></p>
-    <p>처음엔 몇 초 걸릴 수 있어요.</p>
+    <p id="slow">처음엔 몇 초 걸릴 수 있어요.</p>
   </section>
   <section id="fail" hidden>
     <h1>한집을 켜지 못했어요</h1>
@@ -41,8 +41,10 @@
     document.getElementById('fail').hidden = false;
     document.getElementById('why').textContent = code === 'node'
       ? '같이 들어 있는 Node.js를 실행하지 못했어요. 설치가 덜 끝났을 수 있어요.'
-      : '20초를 기다려도 한집이 대답하지 않았어요.';
+      : '1분을 기다려도 한집이 대답하지 않았어요.';
   };
+  // 처음 켤 때는 준비할 게 많아 오래 걸릴 수 있다 — 10초가 넘으면 그렇다고 알려 준다(12-21 새 계정 시험)
+  setTimeout(function () { var s = document.getElementById('slow'); if (s) s.textContent = '처음 켤 때는 준비할 게 많아서 1분쯤 걸릴 수 있어요. 창을 닫지 말고 기다려 주세요.'; }, 10000);
 </script>
 </body>
 </html>

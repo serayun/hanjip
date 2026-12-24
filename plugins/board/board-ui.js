@@ -10,6 +10,7 @@
   var hm = function (iso) { if (!iso) return ''; var d = new Date(iso); return d.toLocaleTimeString(lang(), { hour: '2-digit', minute: '2-digit' }); };
   var dayName = function (ymd) { var p = ymd.split('-'); var d = new Date(+p[0], +p[1] - 1, +p[2]); return d.toLocaleDateString(lang(), { weekday: 'short' }); };
   var ago = function (iso) { if (!iso) return '아직 없음'; var m = Math.round((Date.now() - Date.parse(iso)) / 60000); if (m < 1) return '방금'; if (m < 60) return `${m}분 전`; var h = Math.round(m / 60); if (h < 48) return `${h}시간 전`; return `${Math.round(h / 24)}일 전`; };
+  var jt = function (j) { var T = window.hjT || function (x) { return x; }; return /^한집 #\d+$/.test(j.title) ? T('대화') : /^가족방 #\d+$/.test(j.title) ? T(j.title) : j.title; };   // 번호로 된 자동 제목은 화면 언어로
   var ST = { completed: ['완료', 'ok'], review: ['확인 필요', 'warn'], running: ['진행', 'run'], waiting: ['대기', ''], paused: ['일시정지', ''], cancelled: ['취소', 'off'] };
 
   var css = '\
@@ -138,16 +139,16 @@
       (b.next && b.next.length ? '<p class="bd-empty" style="margin-top:12px">' + `다음 자동화: ${e(b.next[0].name)} · ${hm(b.next[0].next)}` + '</p>' : '') + '</section>';
     var fam = b.family || [];
     h += '<section class="bd-c w6"><h3><span>식구</span><span>' + `일하는 중 ${fam.filter(function (f) { return f.busy; }).length}명` + '</span></h3><div class="bd-orbit">' + orbit(fam) + '<ul class="bd-fam">' +
-      (fam.map(function (f) { return '<li class="' + (f.busy ? 'on' : '') + '"><i></i><b translate="no">' + e(f.name) + '</b><small translate="no">' + (f.busy ? e(f.job) : f.listening ? '앱으로 듣는 중' : `오늘 ${f.today}번`) + '</small></li>'; }).join('') || '<li class="bd-empty">아직 식구가 없어요</li>') + '</ul></div></section>';
+      (fam.map(function (f) { return '<li class="' + (f.busy ? 'on' : '') + '"><i></i><b translate="no">' + e(f.name) + '</b><small' + (f.busy ? ' translate="no">' + e(f.job) : '>' + (f.listening ? '앱으로 듣는 중' : `오늘 ${f.today}번`)) + '</small></li>'; }).join('') || '<li class="bd-empty">아직 식구가 없어요</li>') + '</ul></div></section>';
     h += '<section class="bd-c w6"><h3><span>이번 주 끝낸 일</span><span><i style="display:inline-block;width:9px;height:9px;border-radius:2px;background:var(--okDot)"></i> 할 일 · <i style="display:inline-block;width:9px;height:9px;border-radius:2px;background:var(--accent);opacity:.55"></i> 작업</span></h3>' + bars(b.week || []) + '</section>';
     var pj = b.projects || [];
     h += '<section class="bd-c w12"><h3><span>프로젝트</span><b>' + pj.length + '</b></h3>' + (pj.length ? '<div class="bd-proj">' + pj.map(function (p) {
       return '<div class="bd-p">' + ring(p.pct, 58, p.running ? 'var(--accent)' : 'var(--okDot)') + '<div><b translate="no">' + e(p.name) + '</b><small>' + (p.total ? `PLAN ${p.done}/${p.total}` : 'PLAN 없음') + (p.running ? ' · ' + `진행 ${p.running}` : '') + (p.review ? ' · ' + `확인 ${p.review}` : '') + '</small><small>' + `이번 주 ${p.week} · 마지막 ${ago(p.last)}` + '</small></div></div>';
-    }).join('') + '</div>' : '<p class="bd-empty">프로젝트 방이 아직 없어요. 방 목록에서 프로젝트를 만들면 여기에 진행률이 떠요.</p>') + '</section>';
+    }).join('') + '</div>' : '<p class="bd-empty">프로젝트 방이 아직 없어요. 왼쪽 프로젝트 옆 "추가"로 만들면 여기에 진행률이 떠요.</p>') + '</section>';
     var td = b.today || [];
     h += '<section class="bd-c w8"><h3><span>오늘 흐름</span><b>' + td.length + '</b></h3>' + (td.length ? '<ul class="bd-tl">' + td.map(function (j) {
       var s = ST[j.status] || [j.status, ''];
-      return '<li><time>' + hm(j.start) + '</time><div class="t" translate="no"><b>' + e(j.who) + '</b> · ' + e(j.title) + (j.project ? ' <small style="color:var(--muted)">📁 ' + e(j.project) + '</small>' : '') + (j.pct != null && j.status === 'running' ? '<div class="bar"><i style="width:' + j.pct + '%"></i></div>' : '') + '</div><span class="bd-st ' + s[1] + '">' + e(s[0]) + '</span></li>';
+      return '<li><time>' + hm(j.start) + '</time><div class="t" translate="no"><b>' + e(j.who) + '</b> · ' + e(jt(j)) + (j.project ? ' <small style="color:var(--muted)">📁 ' + e(j.project) + '</small>' : '') + (j.pct != null && j.status === 'running' ? '<div class="bar"><i style="width:' + j.pct + '%"></i></div>' : '') + '</div><span class="bd-st ' + s[1] + '">' + e(s[0]) + '</span></li>';
     }).join('') + '</ul>' : '<p class="bd-empty">오늘은 아직 맡긴 일이 없어요.</p>') + '</section>';
     h += '<section class="bd-c"><h3><span>다음 자동화</span></h3>' + ((b.next || []).length ? '<ul class="bd-tl">' + b.next.map(function (a) { return '<li><time>' + hm(a.next) + '</time><div class="t">' + e(a.icon || '⏰') + ' ' + e(a.name) + '</div><span class="bd-st">' + e(new Date(a.next).toLocaleDateString(lang(), { month: 'numeric', day: 'numeric' })) + '</span></li>'; }).join('') + '</ul>' : '<p class="bd-empty">켜진 자동화가 없어요.</p>') + '</section>';
     h += calHtml(b.cal || {});
@@ -203,7 +204,7 @@
   function close() { ov.classList.remove('on'); clearInterval(timer); timer = null; fresh = null; document.removeEventListener('keydown', onKey); if (lastFocus && lastFocus.focus) lastFocus.focus(); }
   window.openBoard = function () {
     lastFocus = document.activeElement;
-    ov.innerHTML = '<div class="bd"><div class="bd-top"><h2>📊 한집 현황판</h2><span class="mu" id="bdAt">불러오는 중…</span><button class="btn" data-bd="reload">새로 고침</button><button class="btn" data-bd="close" aria-label="현황판 닫기">닫기</button></div><div class="bd-body"><p class="bd-empty">불러오는 중…</p></div></div>';
+    ov.innerHTML = '<div class="bd"><div class="bd-top"><h2>📊 한집 현황판</h2><span class="mu">집 전체를 한 장에 — 프로젝트 진행·이번 주·누가 무엇을</span><span class="mu" id="bdAt">불러오는 중…</span><button class="btn" data-bd="reload">새로 고침</button><button class="btn" data-bd="close" aria-label="현황판 닫기">닫기</button></div><div class="bd-body"><p class="bd-empty">불러오는 중…</p></div></div>';
     ov.classList.add('on'); document.addEventListener('keydown', onKey);
     var c = ov.querySelector('[data-bd="close"]'); if (c) c.focus();
     load(); clearInterval(timer); timer = setInterval(function () { if (!document.hidden && !ov.querySelector('#bdUrl:focus')) load(); }, 20000);
